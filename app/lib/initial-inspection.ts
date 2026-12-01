@@ -25,7 +25,7 @@ export type InspectionRecord = {
 
 export function isAllStainlessWasher(name: string) {
   const compact = name.replace(/[^가-힣a-z0-9]/gi, "");
-  return compact.includes("올스텐") && /젖병(?:살균)?세척기/.test(compact);
+  return compact.includes("올스텐") && /젖병(?:살균|소독)?세척기/.test(compact);
 }
 
 export function isInitialInspectionTarget(record: { productName: string; returnType: string }) {

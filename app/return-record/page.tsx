@@ -4660,12 +4660,12 @@ export default function ReturnRecordApp() {
                   </p>
                   <Link
                     href="/initial-inspection"
-                    className="group flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white/80 px-3 py-3 text-sm font-black text-slate-900 transition hover:border-cyan-200 hover:bg-cyan-50"
+                    className="flex w-full items-center gap-2 rounded-2xl border border-slate-200 bg-white/80 px-3 py-3 text-[13px] font-black text-slate-900 transition hover:border-cyan-200 hover:bg-cyan-50"
                   >
-                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-cyan-600 text-white">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-cyan-600 text-white">
                       <ClipboardList className="h-5 w-5" />
                     </span>
-                    올스텐 젖병세척기 초기 검수
+                    <span className="whitespace-nowrap">올스텐 젖병세척기 초기 검수</span>
                   </Link>
                   <button
                     type="button"

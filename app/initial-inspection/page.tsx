@@ -1,0 +1,238 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  attachmentMaxBytes,
+  attachmentTypes,
+  driveAttachmentUrl,
+  inspectionStatuses,
+  type InitialInspection,
+  type InspectionRecord,
+} from "@/app/lib/initial-inspection";
+import type { AppPhoto } from "@/app/lib/google-storage";
+
+const endpoint = "/api/initial-inspection";
+
+async function request<T>(options?: RequestInit): Promise<T> {
+  const response = await fetch(endpoint, { cache: "no-store", ...options });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) throw new Error(result?.error || "요청에 실패했습니다. 다시 시도해 주세요.");
+  return result;
+}
+
+export default function InitialInspectionPage() {
+  const [records, setRecords] = useState<InspectionRecord[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [draft, setDraft] = useState<InitialInspection | null>(null);
+  const [driveLink, setDriveLink] = useState("");
+  const [busy, setBusy] = useState("불러오는 중");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [ready, setReady] = useState(false);
+  const selected = records.find(({ id }) => id === selectedId);
+  const dirty = Boolean(draft && selected && JSON.stringify(draft) !== JSON.stringify(selected.inspection));
+
+  useEffect(() => {
+    let ignore = false;
+    request<{ records: InspectionRecord[] }>().then(
+      ({ records }) => { if (!ignore) { setRecords(records); setReady(true); } },
+      (error: Error) => { if (!ignore) setError(error.message); },
+    ).finally(() => { if (!ignore) setBusy(""); });
+    return () => { ignore = true; };
+  }, []);
+
+  function select(record?: InspectionRecord) {
+    setSelectedId(record?.id || "");
+    setDraft(record?.inspection || null);
+    setDriveLink("");
+  }
+
+  async function run(label: string, action: () => Promise<void>) {
+    setBusy(label);
+    setError("");
+    setNotice("");
+    try {
+      await action();
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "처리 중 오류가 발생했습니다.");
+    } finally {
+      setBusy("");
+    }
+  }
+
+  function canDiscard() {
+    return !dirty || window.confirm("저장하지 않은 변경 내용이 있습니다. 변경 내용을 버릴까요?");
+  }
+
+  function refresh() {
+    if (!canDiscard()) return;
+    void run("불러오는 중", async () => {
+      const { records } = await request<{ records: InspectionRecord[] }>();
+      setRecords(records);
+      setReady(true);
+      select(records.find(({ id }) => id === selectedId));
+    });
+  }
+
+  function save(inspection: InitialInspection) {
+    void run("저장 중", async () => {
+      const result = await request<{ inspection: InitialInspection }>({
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: selectedId, inspection }),
+      });
+      setRecords((current) => current.map((record) =>
+        record.id === selectedId ? { ...record, inspection: result.inspection } : record));
+      setDraft(result.inspection);
+      setNotice("공유 검수 기록에 저장했습니다.");
+    });
+  }
+
+  function upload(file: File, inspection: InitialInspection) {
+    if (file.size > attachmentMaxBytes) {
+      setError("4MB를 넘는 파일은 팀에 공유된 Google Drive의 파일 링크로 추가해 주세요.");
+      return;
+    }
+    void run("첨부 올리는 중", async () => {
+      const body = new FormData();
+      body.append("file", file);
+      const attachment = await request<AppPhoto>({ method: "POST", body });
+      setDraft({ ...inspection, attachments: [...inspection.attachments, attachment] });
+      setNotice("첨부를 올렸습니다. ‘검수 저장’을 누르면 팀원이 볼 수 있습니다.");
+    });
+  }
+
+  function addDriveLink(inspection: InitialInspection) {
+    const url = driveAttachmentUrl(driveLink);
+    if (!url) {
+      setError("Google Drive의 파일 공유 링크를 입력해 주세요.");
+      return;
+    }
+    if (inspection.attachments.some((item) => item.url === url)) return;
+    setDraft({ ...inspection, attachments: [...inspection.attachments, { url, filename: "Drive 사진·영상" }] });
+    setDriveLink("");
+    setError("");
+  }
+
+  return (
+    <main className="min-h-screen bg-slate-50 px-4 py-8 text-slate-900 sm:px-8">
+      <div className="mx-auto max-w-7xl space-y-5">
+        <Link href="/return-record" className="text-sm font-semibold text-cyan-800" onClick={(event) => {
+          if (busy || !canDiscard()) event.preventDefault();
+        }}>← 반품 검사/수리 기록</Link>
+        <header className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-black sm:text-3xl">올스텐 젖병세척기 초기 검수</h1>
+            <p className="mt-2 text-sm text-slate-600">일반반품·변심반품 {ready ? `${records.length}건` : ""}</p>
+          </div>
+          <Button variant="outline" onClick={refresh} disabled={Boolean(busy)}>최신 기록 불러오기</Button>
+        </header>
+
+        {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}
+        {(busy || notice) && <p role="status" className="rounded-xl bg-cyan-50 p-3 text-sm text-cyan-900">{busy || notice}</p>}
+
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+          <section aria-label="검수 대상" className="overflow-x-auto rounded-2xl border bg-white">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-100 text-slate-700">
+                <tr>
+                  {["순번", "주문번호 / 송장번호", "반품 유형", "검수 상태"].map((label) =>
+                    <th key={label} scope="col" className="whitespace-nowrap px-3 py-3">{label}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {records.map((record, index) => ({ record, number: index + 1 })).reverse().map(({ record, number }) => (
+                  <tr key={record.id} className={record.id === selectedId ? "border-t bg-cyan-50" : "border-t"}>
+                    <td className="px-3 py-3 tabular-nums">{number}</td>
+                    <td className="px-3 py-3">
+                      <button type="button" className="font-semibold text-cyan-800 underline underline-offset-4" disabled={Boolean(busy)}
+                        aria-current={record.id === selectedId ? "true" : undefined}
+                        onClick={() => {
+                          if (record.id !== selectedId && canDiscard()) { select(record); setError(""); setNotice(""); }
+                        }}
+                      >{record.orderNumber || record.invoiceNumber || "기록 상세"}</button>
+                      {record.orderNumber && record.invoiceNumber && <p className="mt-1 text-xs text-slate-600">{record.invoiceNumber}</p>}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-3">{record.returnType}</td>
+                    <td className="whitespace-nowrap px-3 py-3">{record.inspection.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!records.length && <p className="p-5 text-sm text-slate-600">
+              {ready ? "검수 대상 반품이 없습니다." : error ? "최신 기록 불러오기로 다시 시도해 주세요." : "기록을 불러오는 중입니다."}
+            </p>}
+          </section>
+
+          <section aria-labelledby="inspection-detail" className="rounded-2xl border bg-white p-5 sm:p-6">
+            <h2 id="inspection-detail" className="text-lg font-bold">검수 상세</h2>
+            {selected && draft ? (
+              <form className="mt-3" onSubmit={(event) => { event.preventDefault(); save(draft); }}>
+                <p className="mb-4 text-sm text-slate-600">{selected.productName} · {selected.returnType}{selected.orderNumber && ` · ${selected.orderNumber}`}</p>
+                <fieldset disabled={Boolean(busy)} className="min-w-0 space-y-5">
+                  <label className="block space-y-2 text-sm font-semibold">
+                    <span>검수 상태</span>
+                    <select className="block w-full rounded-md border border-slate-300 bg-white p-2"
+                      value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as InitialInspection["status"] })}>
+                      {inspectionStatuses.map((status) => <option key={status}>{status}</option>)}
+                    </select>
+                  </label>
+                  <div className="space-y-2">
+                    <h3 className="text-sm font-semibold">체크리스트</h3>
+                    {draft.checklist.map((item, index) => (
+                      <div key={index} className="flex items-center gap-2">
+                        <input type="checkbox" aria-label={item.label || `항목 ${index + 1} 확인`} checked={item.checked}
+                          onChange={(event) => setDraft({ ...draft, checklist: draft.checklist.map((entry, i) =>
+                            i === index ? { ...entry, checked: event.target.checked } : entry) })} />
+                        <Input aria-label={`검수 항목 ${index + 1}`} placeholder="검수 항목" value={item.label} maxLength={120} required
+                          onChange={(event) => setDraft({ ...draft, checklist: draft.checklist.map((entry, i) =>
+                            i === index ? { ...entry, label: event.target.value } : entry) })} />
+                        <Button type="button" variant="outline" onClick={() => setDraft({ ...draft, checklist: draft.checklist.filter((_, i) => i !== index) })}>삭제</Button>
+                      </div>
+                    ))}
+                    <Button type="button" variant="outline" disabled={draft.checklist.length >= 30}
+                      onClick={() => setDraft({ ...draft, checklist: [...draft.checklist, { label: "", checked: false }] })}>항목 추가</Button>
+                  </div>
+                  <label className="block space-y-2 text-sm font-semibold">
+                    <span>불량 원인</span>
+                    <Textarea value={draft.defectCause} maxLength={2000} placeholder="확인 결과 또는 추가 확인이 필요한 사항을 기록하세요."
+                      onChange={(event) => setDraft({ ...draft, defectCause: event.target.value })} />
+                  </label>
+                  <div className="space-y-2">
+                    <h3 className="text-sm font-semibold">사진·영상</h3>
+                    <ul className="space-y-2">
+                      {draft.attachments.map((item, index) => (
+                        <li key={`${item.url}-${index}`} className="flex items-center justify-between gap-3 text-sm">
+                          <a className="break-all text-cyan-800 underline" href={item.url} target="_blank" rel="noreferrer">{item.filename}</a>
+                          <Button type="button" variant="outline" onClick={() => setDraft({ ...draft, attachments: draft.attachments.filter((_, i) => i !== index) })}>제거</Button>
+                        </li>
+                      ))}
+                    </ul>
+                    <Input type="file" aria-label="사진·영상 파일 선택" accept={attachmentTypes.join(",")} disabled={draft.attachments.length >= 20}
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        event.target.value = "";
+                        if (file) upload(file, draft);
+                      }} />
+                    <p className="text-xs text-slate-600">파일당 최대 4MB. 큰 파일은 팀에 공유된 Drive 링크로 추가하세요.</p>
+                    <div className="flex gap-2">
+                      <Input aria-label="Google Drive 파일 공유 링크" placeholder="Google Drive 파일 공유 링크" value={driveLink}
+                        onChange={(event) => setDriveLink(event.target.value)} />
+                      <Button type="button" variant="outline" disabled={!driveLink.trim() || draft.attachments.length >= 20}
+                        onClick={() => addDriveLink(draft)}>링크 추가</Button>
+                    </div>
+                  </div>
+                  <Button type="submit" disabled={!dirty} className="bg-cyan-800 text-white hover:bg-cyan-900">검수 저장</Button>
+                </fieldset>
+              </form>
+            ) : <p className="mt-3 text-sm text-slate-600">목록에서 주문번호 또는 송장번호를 선택하세요.</p>}
+          </section>
+        </div>
+      </div>
+    </main>
+  );
+}

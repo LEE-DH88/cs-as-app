@@ -1,5 +1,7 @@
 import { google } from "googleapis";
 import { Readable } from "node:stream";
+import { randomUUID } from "node:crypto";
+import { emptyInspection, isInitialInspectionTarget, type InitialInspection, type InspectionRecord } from "./initial-inspection";
 
 export type AppPhoto = {
   url: string;
@@ -193,13 +195,66 @@ async function updateRow(range: string, values: string[]) {
   });
 }
 
-async function recordsWithRowNumbers() {
-  const values = await getValues(`'${RECORDS_SHEET_NAME}'!A:M`);
+async function recordsWithRowNumbers(includeInspection = false) {
+  const values = await getValues(`'${RECORDS_SHEET_NAME}'!A:${includeInspection ? "N" : "M"}`);
   if (values.length === 0) {
     throw new Error("Google Sheets에 '반품기록' 시트가 없습니다. 설정 안내의 초기화 단계를 먼저 진행해주세요.");
   }
 
   return values.slice(1).map((row, index) => ({ row, rowNumber: index + 2 }));
+}
+
+function inspectionFromRow(row: string[]): InitialInspection {
+  return row[13] ? JSON.parse(row[13]) as InitialInspection : emptyInspection();
+}
+
+export async function listInitialInspections(): Promise<InspectionRecord[]> {
+  return (await recordsWithRowNumbers(true)).flatMap(({ row }) => {
+    const record = rowToRecord(row);
+    if (!record || !isInitialInspectionTarget(record)) return [];
+    const { id, createdAt, orderNumber, invoiceNumber, productName, returnType } = record;
+    return [{ id, createdAt, orderNumber, invoiceNumber, productName, returnType, inspection: inspectionFromRow(row) }];
+  }).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+}
+
+let inspectionWrites: Promise<unknown> = Promise.resolve();
+
+export function saveInitialInspection(id: string, draft: InitialInspection) {
+  const write = inspectionWrites.then(async () => {
+    const existing = (await recordsWithRowNumbers(true)).find(({ row }) => row[0] === id);
+    const record = existing && rowToRecord(existing.row);
+    if (!existing || !record || !isInitialInspectionTarget(record)) return "missing";
+    if (inspectionFromRow(existing.row).revision !== draft.revision) return "conflict";
+
+    const inspection = { ...draft, revision: randomUUID() };
+    const serialized = JSON.stringify(inspection);
+    if (!existing.row[13]) {
+      await updateRow(`'${RECORDS_SHEET_NAME}'!N${existing.rowNumber}`, [serialized]);
+      return inspection;
+    }
+
+    const { sheets } = getGoogleClients();
+    const book = await sheets.spreadsheets.get({ spreadsheetId: spreadsheetId(), fields: "sheets(properties(sheetId,title))" });
+    const sheetId = book.data.sheets?.find(({ properties }) => properties?.title === RECORDS_SHEET_NAME)?.properties?.sheetId;
+    if (sheetId == null) throw new Error("반품기록 시트를 찾지 못했습니다.");
+    const result = await sheets.spreadsheets.batchUpdate({
+      spreadsheetId: spreadsheetId(),
+      requestBody: {
+        requests: [{
+          findReplace: {
+            find: existing.row[13],
+            replacement: serialized,
+            matchCase: true,
+            matchEntireCell: true,
+            range: { sheetId, startRowIndex: existing.rowNumber - 1, endRowIndex: existing.rowNumber, startColumnIndex: 13, endColumnIndex: 14 },
+          },
+        }],
+      },
+    });
+    return result.data.replies?.[0]?.findReplace?.occurrencesChanged === 1 ? inspection : "conflict";
+  });
+  inspectionWrites = write.catch(() => undefined);
+  return write;
 }
 
 export async function listReturnRecords(options?: { startDate?: string; endDate?: string }) {
@@ -223,7 +278,10 @@ export async function saveReturnRecord(record: AppReturnRecord) {
   if (existing) {
     await updateRow(`'${RECORDS_SHEET_NAME}'!A${existing.rowNumber}:M${existing.rowNumber}`, recordToRow(record));
   } else {
-    await appendRow(`'${RECORDS_SHEET_NAME}'!A:M`, recordToRow(record));
+    await appendRow(`'${RECORDS_SHEET_NAME}'!A:N`, [
+      ...recordToRow(record),
+      isInitialInspectionTarget(record) ? JSON.stringify(emptyInspection()) : "",
+    ]);
   }
 
   return record;

@@ -2,6 +2,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { isAllStainlessWasher, WASHER_NAME } from "@/app/lib/initial-inspection";
 import {
   Camera,
   ClipboardList,
@@ -202,6 +204,7 @@ const PRODUCT_TYPES: ProductSelectValue[] = [
   "분유쉐이커",
   "LED분유쉐이커",
   "젖병살균세척기",
+  WASHER_NAME,
   "직접입력",
 ];
 
@@ -3340,6 +3343,7 @@ export default function ReturnRecordApp() {
 
   function normalizeProductName(value?: string, rawText?: string) {
     const sourceText = `${value || ""} ${rawText || ""}`;
+    if (isAllStainlessWasher(sourceText)) return WASHER_NAME;
     const compact = compactProductMatchText(sourceText);
     const options = getSelectableProductOptions();
     const bestOption = findBestProductOption(value, rawText);
@@ -4654,6 +4658,15 @@ export default function ReturnRecordApp() {
                   <p className="px-2 text-xs font-bold uppercase tracking-wide text-slate-400">
                     메뉴
                   </p>
+                  <Link
+                    href="/initial-inspection"
+                    className="group flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-white/80 px-3 py-3 text-sm font-black text-slate-900 transition hover:border-cyan-200 hover:bg-cyan-50"
+                  >
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-cyan-600 text-white">
+                      <ClipboardList className="h-5 w-5" />
+                    </span>
+                    올스텐 젖병세척기 초기 검수
+                  </Link>
                   <button
                     type="button"
                     onClick={() => openPanel("form")}

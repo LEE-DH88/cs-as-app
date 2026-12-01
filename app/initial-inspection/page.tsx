@@ -140,7 +140,7 @@ export default function InitialInspectionPage() {
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-100 text-slate-700">
                 <tr>
-                  {["순번", "주문번호 / 송장번호", "반품 유형", "검수 상태"].map((label) =>
+                  {["순번", "주문번호 / 송장번호 / 고객명", "반품 유형", "검수 상태"].map((label) =>
                     <th key={label} scope="col" className="whitespace-nowrap px-3 py-3">{label}</th>)}
                 </tr>
               </thead>
@@ -151,11 +151,13 @@ export default function InitialInspectionPage() {
                     <td className="px-3 py-3">
                       <button type="button" className="font-semibold text-cyan-800 underline underline-offset-4" disabled={Boolean(busy)}
                         aria-current={record.id === selectedId ? "true" : undefined}
+                        aria-label={record.orderNumber ? `주문번호 ${record.orderNumber} 검수 상세` : "주문번호 없는 기록의 검수 상세"}
                         onClick={() => {
                           if (record.id !== selectedId && canDiscard()) { select(record); setError(""); setNotice(""); }
                         }}
-                      >{record.orderNumber || record.invoiceNumber || "기록 상세"}</button>
-                      {record.orderNumber && record.invoiceNumber && <p className="mt-1 text-xs text-slate-600">{record.invoiceNumber}</p>}
+                      >{record.orderNumber || "—"}</button>
+                      <p className="mt-1 text-xs text-slate-600">{record.invoiceNumber || "—"}</p>
+                      <p className="mt-1 text-xs text-slate-600">{record.customerName || "—"}</p>
                     </td>
                     <td className="whitespace-nowrap px-3 py-3">{record.returnType}</td>
                     <td className="whitespace-nowrap px-3 py-3">{record.inspection.status}</td>
@@ -229,7 +231,7 @@ export default function InitialInspectionPage() {
                   <Button type="submit" disabled={!dirty} className="bg-cyan-800 text-white hover:bg-cyan-900">검수 저장</Button>
                 </fieldset>
               </form>
-            ) : <p className="mt-3 text-sm text-slate-600">목록에서 주문번호 또는 송장번호를 선택하세요.</p>}
+            ) : <p className="mt-3 text-sm text-slate-600">목록에서 주문번호를 선택하세요.</p>}
           </section>
         </div>
       </div>

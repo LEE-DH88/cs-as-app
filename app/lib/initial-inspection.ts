@@ -18,6 +18,7 @@ export type InspectionRecord = {
   createdAt: string;
   orderNumber: string;
   invoiceNumber: string;
+  customerName: string;
   productName: string;
   returnType: string;
   inspection: InitialInspection;

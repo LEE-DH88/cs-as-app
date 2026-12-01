@@ -324,6 +324,99 @@ export async function trashReturnRecord(record: AppReturnRecord) {
   );
 }
 
+export async function cleanExpiredReturnPhotos(dryRun = false) {
+  const rows = (await recordsWithRowNumbers(true)).filter(({ row }) => row[0] && !row[12]);
+  const today = Date.parse(new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10));
+  const cutoff = today - 90 * 86400000;
+  const expired = (row: string[]) => Date.parse(dateOnly(row[1])) < cutoff;
+  const expiredCells: { rowNumber: number; column: number; raw: string; photos: AppPhoto[] }[] = [];
+  const protectedIds = new Set<string>();
+  for (const { row, rowNumber } of rows) {
+    for (const column of [10, 11]) {
+      const photos = parsePhotos(row[column]);
+      if (expired(row) && photos.length) {
+        expiredCells.push({ rowNumber, column, raw: row[column], photos });
+      } else {
+        for (const photo of photos) if (photo.driveFileId) protectedIds.add(photo.driveFileId);
+      }
+    }
+    // Initial inspection attachments have a separate lifecycle, even when a file is shared.
+    for (const attachment of inspectionFromRow(row).attachments) {
+      const id = attachment.url.match(/^(?:\/api\/photos\/|https:\/\/drive\.google\.com\/file\/d\/)([\w-]+)/)?.[1];
+      if (id) protectedIds.add(id);
+    }
+  }
+  const ids = new Set(expiredCells.flatMap(({ photos }) => photos.flatMap(({ driveFileId }) =>
+    driveFileId && !protectedIds.has(driveFileId) ? [driveFileId] : [])));
+  if (!ids.size) return { eligible: 0, processed: 0, remaining: 0, skipped: 0, failed: 0 };
+
+  const { drive, sheets } = getGoogleClients();
+  const managed = new Map<string, { trashed: boolean; canTrash: boolean }>();
+  let pageToken: string | undefined;
+  do {
+    const page = await drive.files.list({
+      q: `'${driveFolderId()}' in parents`,
+      fields: "nextPageToken,files(id,mimeType,trashed,capabilities(canTrash))",
+      pageSize: 1000,
+      pageToken,
+      supportsAllDrives: true,
+      includeItemsFromAllDrives: true,
+    });
+    for (const file of page.data.files || []) {
+      if (file.id && ids.has(file.id) && file.mimeType?.startsWith("image/")) {
+        managed.set(file.id, { trashed: file.trashed === true, canTrash: file.capabilities?.canTrash === true });
+      }
+    }
+    pageToken = page.data.nextPageToken || undefined;
+  } while (pageToken);
+
+  const eligible = [...managed].filter(([, file]) => file.trashed || file.canTrash);
+  const skipped = ids.size - eligible.length;
+  if (dryRun || !eligible.length) return { eligible: eligible.length, processed: 0, remaining: eligible.length, skipped, failed: 0 };
+
+  const book = await sheets.spreadsheets.get({ spreadsheetId: spreadsheetId(), fields: "sheets(properties(sheetId,title))" });
+  const sheetId = book.data.sheets?.find(({ properties }) => properties?.title === RECORDS_SHEET_NAME)?.properties?.sheetId;
+  if (sheetId == null) throw new Error("반품기록 시트를 찾지 못했습니다.");
+
+  const batch = eligible.slice(0, 75);
+  const trashed = new Set<string>();
+  for (let index = 0; index < batch.length; index += 8) {
+    await Promise.all(batch.slice(index, index + 8).map(async ([fileId, file]) => {
+      try {
+        if (!file.trashed) {
+          const response = await drive.files.update({
+            fileId, supportsAllDrives: true, fields: "trashed", requestBody: { trashed: true },
+          });
+          if (!response.data.trashed) return;
+        }
+        trashed.add(fileId);
+      } catch {
+        // Keep the link so the next run can retry.
+      }
+    }));
+  }
+
+  const requests = expiredCells.flatMap(({ rowNumber, column, raw, photos }) => {
+    const kept = photos.filter(({ driveFileId }) => !driveFileId || !trashed.has(driveFileId));
+    if (kept.length === photos.length) return [];
+    return [{
+      findReplace: {
+        find: raw, replacement: stringifyPhotos(kept), matchCase: true, matchEntireCell: true,
+        range: { sheetId, startRowIndex: rowNumber - 1, endRowIndex: rowNumber, startColumnIndex: column, endColumnIndex: column + 1 },
+      },
+    }];
+  });
+  let conflicts = 0;
+  if (requests.length) {
+    const result = await sheets.spreadsheets.batchUpdate({ spreadsheetId: spreadsheetId(), requestBody: { requests } });
+    conflicts = requests.length - (result.data.replies || []).filter((reply) => reply.findReplace?.occurrencesChanged === 1).length;
+  }
+  return {
+    eligible: eligible.length, processed: trashed.size,
+    remaining: eligible.length - trashed.size + conflicts, skipped, failed: batch.length - trashed.size + conflicts,
+  };
+}
+
 export async function uploadDriveFile(file: File) {
   const { drive } = getGoogleClients();
   const buffer = Buffer.from(await file.arrayBuffer());

@@ -1,0 +1,43 @@
+name: Expired return photos
+
+on:
+  schedule:
+    - cron: "17 18 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: expired-return-photos
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      PHOTO_CLEANUP_TOKEN: ${{ secrets.PHOTO_CLEANUP_TOKEN }}
+    steps:
+      - name: Move expired photos to Drive trash
+        run: |
+          node --input-type=module <<'JS'
+          const token = process.env.PHOTO_CLEANUP_TOKEN;
+          if (!token) throw new Error("PHOTO_CLEANUP_TOKEN is missing");
+          let failures = 0;
+          for (let batch = 0; batch < 25; batch++) {
+            const response = await fetch("https://cs-as-app.vercel.app/api/maintenance/expired-photos", {
+              method: "POST",
+              headers: { authorization: `Bearer ${token}` },
+              signal: AbortSignal.timeout(75_000),
+            });
+            if (!response.ok) throw new Error(`Cleanup returned HTTP ${response.status}`);
+            const result = await response.json();
+            console.log(JSON.stringify(result));
+            failures += result.failed;
+            if (!result.remaining || result.processed === 0) {
+              if (failures || result.remaining) throw new Error("Some photos could not be cleaned up");
+              break;
+            }
+            if (batch === 24) throw new Error("Cleanup reached the batch limit");
+          }
+          JS

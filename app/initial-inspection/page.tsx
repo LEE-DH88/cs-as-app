@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -38,6 +38,8 @@ export default function InitialInspectionPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [ready, setReady] = useState(false);
+  const detailHeading = useRef<HTMLHeadingElement>(null);
+  const selectedOrderButton = useRef<HTMLButtonElement>(null);
   const selected = records.find(({ id }) => id === selectedId);
   const dirty = Boolean(draft && selected && JSON.stringify(draft) !== JSON.stringify(selected.inspection));
 
@@ -54,6 +56,21 @@ export default function InitialInspectionPage() {
     setSelectedId(record?.id || "");
     setDraft(record?.inspection || null);
     setDriveLink("");
+  }
+
+  function openDetail(record: InspectionRecord) {
+    if (record.id !== selectedId) {
+      if (!canDiscard()) return;
+      select(record);
+      setError("");
+      setNotice("");
+    }
+    if (window.matchMedia("(min-width: 64rem)").matches) return;
+
+    window.requestAnimationFrame(() => {
+      detailHeading.current?.focus({ preventScroll: true });
+      detailHeading.current?.scrollIntoView({ block: "start", behavior: "instant" });
+    });
   }
 
   async function run(label: string, action: () => Promise<void>) {
@@ -155,11 +172,10 @@ export default function InitialInspectionPage() {
                     <td className="px-3 py-3 tabular-nums">{number}</td>
                     <td className="px-3 py-3">
                       <button type="button" className="cursor-pointer font-semibold text-cyan-800 underline underline-offset-4 hover:text-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-wait" disabled={Boolean(busy)}
+                        ref={record.id === selectedId ? selectedOrderButton : undefined}
                         aria-current={record.id === selectedId ? "true" : undefined}
                         aria-label={record.orderNumber ? `주문번호 ${record.orderNumber} 검수 상세` : "주문번호 없는 기록의 검수 상세"}
-                        onClick={() => {
-                          if (record.id !== selectedId && canDiscard()) { select(record); setError(""); setNotice(""); }
-                        }}
+                        onClick={() => openDetail(record)}
                       >{record.orderNumber || "—"}</button>
                       <p className="mt-1 text-xs text-slate-600">{record.invoiceNumber || "—"}</p>
                       <p className="mt-1 text-xs text-slate-600">{record.customerName || "—"}</p>
@@ -177,7 +193,17 @@ export default function InitialInspectionPage() {
           </section>
 
           <section aria-labelledby="inspection-detail" className="rounded-2xl border bg-white p-5 sm:p-6 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto">
-            <h2 id="inspection-detail" className="text-lg font-bold">검수 상세</h2>
+            <div className="flex items-center justify-between gap-3">
+              <h2 id="inspection-detail" ref={detailHeading} tabIndex={-1} className="scroll-mt-5 text-lg font-bold">검수 상세</h2>
+              {selected && (
+                <Button type="button" variant="outline" className="lg:hidden" onClick={() => {
+                  const button = selectedOrderButton.current;
+                  if (!button?.isConnected) return;
+                  button.focus({ preventScroll: true });
+                  button.scrollIntoView({ block: "center", behavior: "instant" });
+                }}>목록으로</Button>
+              )}
+            </div>
             {selected && draft ? (
               <form className="mt-3" onSubmit={(event) => { event.preventDefault(); save(draft); }}>
                 <p className="mb-4 text-sm text-slate-600">{selected.productName} · {selected.returnType}{selected.orderNumber && ` · ${selected.orderNumber}`}</p>

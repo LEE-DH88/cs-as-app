@@ -205,7 +205,7 @@ async function recordsWithRowNumbers(includeInspection = false) {
 }
 
 function inspectionFromRow(row: string[]): InitialInspection {
-  if (!row[13]) return emptyInspection();
+  if (!row[13]) return emptyInspection(row[8]);
   const inspection = JSON.parse(row[13]) as InitialInspection;
   return { ...inspection, outcome: inspection.outcome ?? "", checklist: withDefaultInspectionItems(inspection.checklist) };
 }
@@ -283,7 +283,7 @@ export async function saveReturnRecord(record: AppReturnRecord) {
   } else {
     await appendRow(`'${RECORDS_SHEET_NAME}'!A:N`, [
       ...recordToRow(record),
-      isInitialInspectionTarget(record) ? JSON.stringify(emptyInspection()) : "",
+      isInitialInspectionTarget(record) ? JSON.stringify(emptyInspection(record.inspectionResult)) : "",
     ]);
   }
 

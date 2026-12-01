@@ -187,6 +187,7 @@ export default function InitialInspectionPage() {
                       <span>검수 상태</span>
                       <select className="block w-full rounded-md border border-slate-300 bg-white p-2"
                         value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as InitialInspection["status"] })}>
+                        <option value="">미선택</option>
                         {inspectionStatuses.map((status) => <option key={status}>{status}</option>)}
                       </select>
                     </label>

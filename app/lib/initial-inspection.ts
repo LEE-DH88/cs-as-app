@@ -5,13 +5,15 @@ export const inspectionStatuses = ["미검수", "검수 중", "검수 완료"] a
 export const inspectionOutcomes = ["정상", "리퍼", "불량"] as const;
 export const attachmentTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "video/mp4", "video/quicktime", "video/webm"];
 export const attachmentMaxBytes = 4 * 1024 * 1024;
-export const defaultInspectionItems = ["오염", "사용감", "소음"];
+export const defaultInspectionItems = [
+  "오염", "사용감", "소음", "외관 손상", "구성품 누락", "누수", "전원·버튼 이상", "작동 중 멈춤·오류 표시",
+];
 export const inspectionChecklistLimit = 30 + defaultInspectionItems.length;
 export const defectCauseLimit = 6000;
 
 export type InitialInspection = {
   revision: string;
-  status: (typeof inspectionStatuses)[number];
+  status: (typeof inspectionStatuses)[number] | "";
   outcome: (typeof inspectionOutcomes)[number] | "";
   checklist: { label: string; checked: boolean }[];
   defectCause: string;
@@ -39,8 +41,18 @@ export function isInitialInspectionTarget(record: { productName: string; returnT
     (record.returnType === "일반반품" || record.returnType === "변심반품");
 }
 
-export function emptyInspection(): InitialInspection {
-  return { revision: "", status: "미검수", outcome: "", checklist: withDefaultInspectionItems([]), defectCause: "", attachments: [] };
+export function emptyInspection(inspectionResult = ""): InitialInspection {
+  const result = inspectionResult.replace(/\s/g, "");
+  const normal = result === "정상확인" || result === "정상화완료" || result === "정상";
+  const defective = result === "불량판정" || result === "불량";
+  return {
+    revision: "",
+    status: normal ? "검수 완료" : defective ? "" : "미검수",
+    outcome: normal ? "정상" : "",
+    checklist: withDefaultInspectionItems([]),
+    defectCause: "",
+    attachments: [],
+  };
 }
 
 export function withDefaultInspectionItems(checklist: InitialInspection["checklist"]) {

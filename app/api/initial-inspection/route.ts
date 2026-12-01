@@ -26,7 +26,7 @@ export async function PATCH(request: Request) {
   const draft = body?.inspection as Parameters<typeof saveInitialInspection>[1] | undefined;
   if (
     typeof body?.id !== "string" || !draft || typeof draft.revision !== "string" ||
-    !inspectionStatuses.includes(draft.status) ||
+    (draft.status !== "" && !inspectionStatuses.includes(draft.status)) ||
     (draft.outcome !== undefined && draft.outcome !== "" && !inspectionOutcomes.includes(draft.outcome)) ||
     typeof draft.defectCause !== "string" || draft.defectCause.length > defectCauseLimit ||
     !Array.isArray(draft.checklist) || draft.checklist.length > inspectionChecklistLimit ||

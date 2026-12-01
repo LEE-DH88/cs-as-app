@@ -5,6 +5,7 @@ import {
   defectCauseLimit,
   driveAttachmentUrl,
   inspectionChecklistLimit,
+  inspectionOutcomes,
   inspectionStatuses,
   withDefaultInspectionItems,
   type InitialInspection,
@@ -22,10 +23,11 @@ export async function GET() {
 
 export async function PATCH(request: Request) {
   const body = await request.json().catch(() => null);
-  const draft = body?.inspection as InitialInspection | undefined;
+  const draft = body?.inspection as Parameters<typeof saveInitialInspection>[1] | undefined;
   if (
     typeof body?.id !== "string" || !draft || typeof draft.revision !== "string" ||
     !inspectionStatuses.includes(draft.status) ||
+    (draft.outcome !== undefined && draft.outcome !== "" && !inspectionOutcomes.includes(draft.outcome)) ||
     typeof draft.defectCause !== "string" || draft.defectCause.length > defectCauseLimit ||
     !Array.isArray(draft.checklist) || draft.checklist.length > inspectionChecklistLimit ||
     !draft.checklist.every((item) => item && typeof item.label === "string" &&
@@ -57,6 +59,7 @@ export async function PATCH(request: Request) {
     const result = await saveInitialInspection(body.id, {
       revision: draft.revision,
       status: draft.status,
+      outcome: draft.outcome,
       checklist: withDefaultInspectionItems(draft.checklist.map(({ label, checked }) => ({ label: label.trim(), checked }))),
       defectCause: draft.defectCause.trim(),
       attachments,

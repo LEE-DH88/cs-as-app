@@ -12,6 +12,7 @@ import {
   defectCauseLimit,
   driveAttachmentUrl,
   inspectionChecklistLimit,
+  inspectionOutcomes,
   inspectionStatuses,
   updateInspectionChecklist,
   type InitialInspection,
@@ -144,7 +145,7 @@ export default function InitialInspectionPage() {
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-100 text-slate-700">
                 <tr>
-                  {["순번", "주문번호 / 송장번호 / 고객명", "반품 유형", "검수 상태"].map((label) =>
+                  {["순번", "주문번호 / 송장번호 / 고객명", "반품 유형", "검수 상태", "결과"].map((label) =>
                     <th key={label} scope="col" className="whitespace-nowrap px-3 py-3">{label}</th>)}
                 </tr>
               </thead>
@@ -165,6 +166,7 @@ export default function InitialInspectionPage() {
                     </td>
                     <td className="whitespace-nowrap px-3 py-3">{record.returnType}</td>
                     <td className="whitespace-nowrap px-3 py-3">{record.inspection.status}</td>
+                    <td className="whitespace-nowrap px-3 py-3">{record.inspection.outcome || "—"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -180,13 +182,23 @@ export default function InitialInspectionPage() {
               <form className="mt-3" onSubmit={(event) => { event.preventDefault(); save(draft); }}>
                 <p className="mb-4 text-sm text-slate-600">{selected.productName} · {selected.returnType}{selected.orderNumber && ` · ${selected.orderNumber}`}</p>
                 <fieldset disabled={Boolean(busy)} className="min-w-0 space-y-5">
-                  <label className="block space-y-2 text-sm font-semibold">
-                    <span>검수 상태</span>
-                    <select className="block w-full rounded-md border border-slate-300 bg-white p-2"
-                      value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as InitialInspection["status"] })}>
-                      {inspectionStatuses.map((status) => <option key={status}>{status}</option>)}
-                    </select>
-                  </label>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <label className="block space-y-2 text-sm font-semibold">
+                      <span>검수 상태</span>
+                      <select className="block w-full rounded-md border border-slate-300 bg-white p-2"
+                        value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as InitialInspection["status"] })}>
+                        {inspectionStatuses.map((status) => <option key={status}>{status}</option>)}
+                      </select>
+                    </label>
+                    <label className="block space-y-2 text-sm font-semibold">
+                      <span>결과</span>
+                      <select className="block w-full rounded-md border border-slate-300 bg-white p-2"
+                        value={draft.outcome} onChange={(event) => setDraft({ ...draft, outcome: event.target.value as InitialInspection["outcome"] })}>
+                        <option value="">미선택</option>
+                        {inspectionOutcomes.map((outcome) => <option key={outcome} value={outcome}>{outcome}</option>)}
+                      </select>
+                    </label>
+                  </div>
                   <div className="space-y-2">
                     <h3 className="text-sm font-semibold">체크리스트</h3>
                     {draft.checklist.map((item, index) => {

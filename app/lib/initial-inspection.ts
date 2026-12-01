@@ -2,6 +2,7 @@ import type { AppPhoto } from "./google-storage";
 
 export const WASHER_NAME = "올스텐 젖병세척기";
 export const inspectionStatuses = ["미검수", "검수 중", "검수 완료"] as const;
+export const inspectionOutcomes = ["정상", "리퍼", "불량"] as const;
 export const attachmentTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "video/mp4", "video/quicktime", "video/webm"];
 export const attachmentMaxBytes = 4 * 1024 * 1024;
 export const defaultInspectionItems = ["오염", "사용감", "소음"];
@@ -11,6 +12,7 @@ export const defectCauseLimit = 6000;
 export type InitialInspection = {
   revision: string;
   status: (typeof inspectionStatuses)[number];
+  outcome: (typeof inspectionOutcomes)[number] | "";
   checklist: { label: string; checked: boolean }[];
   defectCause: string;
   attachments: (AppPhoto | { url: string; filename: string })[];
@@ -38,7 +40,7 @@ export function isInitialInspectionTarget(record: { productName: string; returnT
 }
 
 export function emptyInspection(): InitialInspection {
-  return { revision: "", status: "미검수", checklist: withDefaultInspectionItems([]), defectCause: "", attachments: [] };
+  return { revision: "", status: "미검수", outcome: "", checklist: withDefaultInspectionItems([]), defectCause: "", attachments: [] };
 }
 
 export function withDefaultInspectionItems(checklist: InitialInspection["checklist"]) {

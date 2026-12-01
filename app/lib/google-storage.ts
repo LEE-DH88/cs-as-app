@@ -207,7 +207,7 @@ async function recordsWithRowNumbers(includeInspection = false) {
 function inspectionFromRow(row: string[]): InitialInspection {
   if (!row[13]) return emptyInspection();
   const inspection = JSON.parse(row[13]) as InitialInspection;
-  return { ...inspection, checklist: withDefaultInspectionItems(inspection.checklist) };
+  return { ...inspection, outcome: inspection.outcome ?? "", checklist: withDefaultInspectionItems(inspection.checklist) };
 }
 
 export async function listInitialInspections(): Promise<InspectionRecord[]> {
@@ -221,14 +221,15 @@ export async function listInitialInspections(): Promise<InspectionRecord[]> {
 
 let inspectionWrites: Promise<unknown> = Promise.resolve();
 
-export function saveInitialInspection(id: string, draft: InitialInspection) {
+export function saveInitialInspection(id: string, draft: Omit<InitialInspection, "outcome"> & Partial<Pick<InitialInspection, "outcome">>) {
   const write = inspectionWrites.then(async () => {
     const existing = (await recordsWithRowNumbers(true)).find(({ row }) => row[0] === id);
     const record = existing && rowToRecord(existing.row);
     if (!existing || !record || !isInitialInspectionTarget(record)) return "missing";
-    if (inspectionFromRow(existing.row).revision !== draft.revision) return "conflict";
+    const current = inspectionFromRow(existing.row);
+    if (current.revision !== draft.revision) return "conflict";
 
-    const inspection = { ...draft, revision: randomUUID() };
+    const inspection = { ...draft, outcome: draft.outcome ?? current.outcome, revision: randomUUID() };
     const serialized = JSON.stringify(inspection);
     if (!existing.row[13]) {
       await updateRow(`'${RECORDS_SHEET_NAME}'!N${existing.rowNumber}`, [serialized]);

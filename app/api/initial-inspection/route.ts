@@ -2,8 +2,11 @@ import { listInitialInspections, saveInitialInspection, uploadDriveFile } from "
 import {
   attachmentMaxBytes,
   attachmentTypes,
+  defectCauseLimit,
   driveAttachmentUrl,
+  inspectionChecklistLimit,
   inspectionStatuses,
+  withDefaultInspectionItems,
   type InitialInspection,
 } from "@/app/lib/initial-inspection";
 
@@ -23,8 +26,8 @@ export async function PATCH(request: Request) {
   if (
     typeof body?.id !== "string" || !draft || typeof draft.revision !== "string" ||
     !inspectionStatuses.includes(draft.status) ||
-    typeof draft.defectCause !== "string" || draft.defectCause.length > 2000 ||
-    !Array.isArray(draft.checklist) || draft.checklist.length > 30 ||
+    typeof draft.defectCause !== "string" || draft.defectCause.length > defectCauseLimit ||
+    !Array.isArray(draft.checklist) || draft.checklist.length > inspectionChecklistLimit ||
     !draft.checklist.every((item) => item && typeof item.label === "string" &&
       item.label.trim().length > 0 && item.label.length <= 120 && typeof item.checked === "boolean") ||
     !Array.isArray(draft.attachments) || draft.attachments.length > 20
@@ -54,7 +57,7 @@ export async function PATCH(request: Request) {
     const result = await saveInitialInspection(body.id, {
       revision: draft.revision,
       status: draft.status,
-      checklist: draft.checklist.map(({ label, checked }) => ({ label: label.trim(), checked })),
+      checklist: withDefaultInspectionItems(draft.checklist.map(({ label, checked }) => ({ label: label.trim(), checked }))),
       defectCause: draft.defectCause.trim(),
       attachments,
     });

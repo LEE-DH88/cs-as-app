@@ -1,7 +1,7 @@
 import { google } from "googleapis";
 import { Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
-import { emptyInspection, isInitialInspectionTarget, type InitialInspection, type InspectionRecord } from "./initial-inspection";
+import { emptyInspection, isInitialInspectionTarget, withDefaultInspectionItems, type InitialInspection, type InspectionRecord } from "./initial-inspection";
 
 export type AppPhoto = {
   url: string;
@@ -205,7 +205,9 @@ async function recordsWithRowNumbers(includeInspection = false) {
 }
 
 function inspectionFromRow(row: string[]): InitialInspection {
-  return row[13] ? JSON.parse(row[13]) as InitialInspection : emptyInspection();
+  if (!row[13]) return emptyInspection();
+  const inspection = JSON.parse(row[13]) as InitialInspection;
+  return { ...inspection, checklist: withDefaultInspectionItems(inspection.checklist) };
 }
 
 export async function listInitialInspections(): Promise<InspectionRecord[]> {

@@ -8,8 +8,12 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   attachmentMaxBytes,
   attachmentTypes,
+  defaultInspectionItems,
+  defectCauseLimit,
   driveAttachmentUrl,
+  inspectionChecklistLimit,
   inspectionStatuses,
+  updateInspectionChecklist,
   type InitialInspection,
   type InspectionRecord,
 } from "@/app/lib/initial-inspection";
@@ -149,7 +153,7 @@ export default function InitialInspectionPage() {
                   <tr key={record.id} className={record.id === selectedId ? "border-t bg-cyan-50" : "border-t"}>
                     <td className="px-3 py-3 tabular-nums">{number}</td>
                     <td className="px-3 py-3">
-                      <button type="button" className="font-semibold text-cyan-800 underline underline-offset-4" disabled={Boolean(busy)}
+                      <button type="button" className="cursor-pointer font-semibold text-cyan-800 underline underline-offset-4 hover:text-cyan-950 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-wait" disabled={Boolean(busy)}
                         aria-current={record.id === selectedId ? "true" : undefined}
                         aria-label={record.orderNumber ? `주문번호 ${record.orderNumber} 검수 상세` : "주문번호 없는 기록의 검수 상세"}
                         onClick={() => {
@@ -170,7 +174,7 @@ export default function InitialInspectionPage() {
             </p>}
           </section>
 
-          <section aria-labelledby="inspection-detail" className="rounded-2xl border bg-white p-5 sm:p-6">
+          <section aria-labelledby="inspection-detail" className="rounded-2xl border bg-white p-5 sm:p-6 lg:sticky lg:top-4 lg:max-h-[calc(100dvh-2rem)] lg:overflow-y-auto">
             <h2 id="inspection-detail" className="text-lg font-bold">검수 상세</h2>
             {selected && draft ? (
               <form className="mt-3" onSubmit={(event) => { event.preventDefault(); save(draft); }}>
@@ -185,23 +189,34 @@ export default function InitialInspectionPage() {
                   </label>
                   <div className="space-y-2">
                     <h3 className="text-sm font-semibold">체크리스트</h3>
-                    {draft.checklist.map((item, index) => (
-                      <div key={index} className="flex items-center gap-2">
-                        <input type="checkbox" aria-label={item.label || `항목 ${index + 1} 확인`} checked={item.checked}
-                          onChange={(event) => setDraft({ ...draft, checklist: draft.checklist.map((entry, i) =>
-                            i === index ? { ...entry, checked: event.target.checked } : entry) })} />
-                        <Input aria-label={`검수 항목 ${index + 1}`} placeholder="검수 항목" value={item.label} maxLength={120} required
-                          onChange={(event) => setDraft({ ...draft, checklist: draft.checklist.map((entry, i) =>
-                            i === index ? { ...entry, label: event.target.value } : entry) })} />
-                        <Button type="button" variant="outline" onClick={() => setDraft({ ...draft, checklist: draft.checklist.filter((_, i) => i !== index) })}>삭제</Button>
-                      </div>
-                    ))}
-                    <Button type="button" variant="outline" disabled={draft.checklist.length >= 30}
+                    {draft.checklist.map((item, index) => {
+                      const isDefault = index < defaultInspectionItems.length;
+                      const checkbox = (
+                        <input type="checkbox" className="cursor-pointer" aria-label={item.label || `항목 ${index + 1} 확인`} checked={item.checked}
+                          onChange={(event) => setDraft(updateInspectionChecklist(draft, draft.checklist.map((entry, i) =>
+                            i === index ? { ...entry, checked: event.target.checked } : entry)))} />
+                      );
+                      return isDefault ? (
+                        <label key={index} className="flex min-h-8 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm">
+                          {checkbox}
+                          {item.label}
+                        </label>
+                      ) : (
+                        <div key={index} className="flex items-center gap-2">
+                          {checkbox}
+                          <Input aria-label={`검수 항목 ${index + 1}`} placeholder="검수 항목" value={item.label} maxLength={120} required
+                            onChange={(event) => setDraft(updateInspectionChecklist(draft, draft.checklist.map((entry, i) =>
+                              i === index ? { ...entry, label: event.target.value } : entry)))} />
+                          <Button type="button" variant="outline" onClick={() => setDraft(updateInspectionChecklist(draft, draft.checklist.filter((_, i) => i !== index)))}>삭제</Button>
+                        </div>
+                      );
+                    })}
+                    <Button type="button" variant="outline" disabled={draft.checklist.length >= inspectionChecklistLimit}
                       onClick={() => setDraft({ ...draft, checklist: [...draft.checklist, { label: "", checked: false }] })}>항목 추가</Button>
                   </div>
                   <label className="block space-y-2 text-sm font-semibold">
                     <span>불량 원인</span>
-                    <Textarea value={draft.defectCause} maxLength={2000} placeholder="확인 결과 또는 추가 확인이 필요한 사항을 기록하세요."
+                    <Textarea value={draft.defectCause} maxLength={defectCauseLimit} placeholder="확인 결과 또는 추가 확인이 필요한 사항을 기록하세요."
                       onChange={(event) => setDraft({ ...draft, defectCause: event.target.value })} />
                   </label>
                   <div className="space-y-2">

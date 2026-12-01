@@ -1,6 +1,6 @@
 import type { AppPhoto } from "./google-storage";
 
-export const WASHER_NAME = "올스텐 젖병세척기";
+export const WASHER_NAME = "꿈비 올스텐 안심건조 젖병소독세척기";
 export const inspectionStatuses = ["미검수", "검수 중", "검수 완료"] as const;
 export const inspectionOutcomes = ["정상", "리퍼", "불량"] as const;
 export const attachmentTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "video/mp4", "video/quicktime", "video/webm"];

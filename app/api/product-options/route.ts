@@ -1,4 +1,5 @@
 import { readStringArrayConfig, writeStringArrayConfig } from "@/app/lib/google-storage";
+import { WASHER_NAME } from "@/app/lib/initial-inspection";
 import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +17,9 @@ function unique(values: unknown[]) {
 }
 
 function onlyCustom(values: unknown[]) {
-  return unique(values).filter((value) => !DEFAULT_PRODUCT_OPTIONS.includes(value) && value !== "직접입력");
+  return unique(values)
+    .filter((value) => !DEFAULT_PRODUCT_OPTIONS.includes(value) && value !== "직접입력" && value !== "올스텐 젖병세척기")
+    .sort((a, b) => Number(b === WASHER_NAME) - Number(a === WASHER_NAME));
 }
 
 async function payload() {

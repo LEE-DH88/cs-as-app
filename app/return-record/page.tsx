@@ -204,7 +204,6 @@ const PRODUCT_TYPES: ProductSelectValue[] = [
   "분유쉐이커",
   "LED분유쉐이커",
   "젖병살균세척기",
-  WASHER_NAME,
   "직접입력",
 ];
 

@@ -7,6 +7,7 @@ import {
   inspectionChecklistLimit,
   inspectionOutcomes,
   inspectionStatuses,
+  legacyInspectionOutcomes,
   withDefaultInspectionItems,
   type InitialInspection,
 } from "@/app/lib/initial-inspection";
@@ -27,7 +28,8 @@ export async function PATCH(request: Request) {
   if (
     typeof body?.id !== "string" || !draft || typeof draft.revision !== "string" ||
     (draft.status !== "" && !inspectionStatuses.includes(draft.status)) ||
-    (draft.outcome !== undefined && draft.outcome !== "" && !inspectionOutcomes.includes(draft.outcome)) ||
+    (draft.outcome !== undefined && draft.outcome !== "" &&
+      ![...inspectionOutcomes, ...legacyInspectionOutcomes].some((outcome) => outcome === draft.outcome)) ||
     typeof draft.defectCause !== "string" || draft.defectCause.length > defectCauseLimit ||
     !Array.isArray(draft.checklist) || draft.checklist.length > inspectionChecklistLimit ||
     !draft.checklist.every((item) => item && typeof item.label === "string" &&
@@ -65,6 +67,7 @@ export async function PATCH(request: Request) {
       attachments,
     });
     if (result === "missing") return Response.json({ error: "검수 대상 기록이 없습니다." }, { status: 404 });
+    if (result === "invalid-outcome") return Response.json({ error: "새 검수 결과 항목을 선택해 주세요." }, { status: 400 });
     if (result === "conflict") {
       return Response.json({ error: "다른 팀원이 먼저 저장했습니다. 최신 기록을 불러와 내용을 확인해 주세요." }, { status: 409 });
     }

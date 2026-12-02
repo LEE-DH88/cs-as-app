@@ -2,7 +2,8 @@ import type { AppPhoto } from "./google-storage";
 
 export const WASHER_NAME = "꿈비 올스텐 안심건조 젖병소독세척기";
 export const inspectionStatuses = ["미검수", "검수 중", "검수 완료"] as const;
-export const inspectionOutcomes = ["정상", "리퍼", "불량"] as const;
+export const inspectionOutcomes = ["리턴", "리퍼(AS)", "리퍼(기부)", "재생불가"] as const;
+export const legacyInspectionOutcomes = ["리퍼", "불량"] as const;
 export const attachmentTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "video/mp4", "video/quicktime", "video/webm"];
 export const attachmentMaxBytes = 4 * 1024 * 1024;
 export const defaultInspectionItems = [
@@ -14,7 +15,7 @@ export const defectCauseLimit = 6000;
 export type InitialInspection = {
   revision: string;
   status: (typeof inspectionStatuses)[number] | "";
-  outcome: (typeof inspectionOutcomes)[number] | "";
+  outcome: (typeof inspectionOutcomes)[number] | (typeof legacyInspectionOutcomes)[number] | "";
   checklist: { label: string; checked: boolean }[];
   defectCause: string;
   attachments: (AppPhoto | { url: string; filename: string })[];
@@ -48,7 +49,7 @@ export function emptyInspection(inspectionResult = ""): InitialInspection {
   return {
     revision: "",
     status: normal ? "검수 완료" : defective ? "" : "미검수",
-    outcome: normal ? "정상" : "",
+    outcome: normal ? "리턴" : "",
     checklist: withDefaultInspectionItems([]),
     defectCause: "",
     attachments: [],

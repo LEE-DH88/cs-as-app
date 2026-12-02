@@ -1,7 +1,7 @@
 import { google } from "googleapis";
 import { Readable } from "node:stream";
 import { randomUUID } from "node:crypto";
-import { emptyInspection, isInitialInspectionTarget, withDefaultInspectionItems, type InitialInspection, type InspectionRecord } from "./initial-inspection";
+import { emptyInspection, isInitialInspectionTarget, legacyInspectionOutcomes, withDefaultInspectionItems, type InitialInspection, type InspectionRecord } from "./initial-inspection";
 
 export type AppPhoto = {
   url: string;
@@ -206,8 +206,8 @@ async function recordsWithRowNumbers(includeInspection = false) {
 
 function inspectionFromRow(row: string[]): InitialInspection {
   if (!row[13]) return emptyInspection(row[8]);
-  const inspection = JSON.parse(row[13]) as InitialInspection;
-  return { ...inspection, outcome: inspection.outcome ?? "", checklist: withDefaultInspectionItems(inspection.checklist) };
+  const inspection = JSON.parse(row[13]) as Omit<InitialInspection, "outcome"> & { outcome?: InitialInspection["outcome"] | "정상" };
+  return { ...inspection, outcome: inspection.outcome === "정상" ? "리턴" : inspection.outcome ?? "", checklist: withDefaultInspectionItems(inspection.checklist) };
 }
 
 export async function listInitialInspections(): Promise<InspectionRecord[]> {
@@ -228,6 +228,7 @@ export function saveInitialInspection(id: string, draft: Omit<InitialInspection,
     if (!existing || !record || !isInitialInspectionTarget(record)) return "missing";
     const current = inspectionFromRow(existing.row);
     if (current.revision !== draft.revision) return "conflict";
+    if (legacyInspectionOutcomes.some((outcome) => outcome === draft.outcome) && draft.outcome !== current.outcome) return "invalid-outcome";
 
     const inspection = { ...draft, outcome: draft.outcome ?? current.outcome, revision: randomUUID() };
     const serialized = JSON.stringify(inspection);

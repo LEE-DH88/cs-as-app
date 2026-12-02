@@ -14,6 +14,7 @@ import {
   inspectionChecklistLimit,
   inspectionOutcomes,
   inspectionStatuses,
+  legacyInspectionOutcomes,
   updateInspectionChecklist,
   type InitialInspection,
   type InspectionRecord,
@@ -222,6 +223,8 @@ export default function InitialInspectionPage() {
                       <select className="block w-full rounded-md border border-slate-300 bg-white p-2"
                         value={draft.outcome} onChange={(event) => setDraft({ ...draft, outcome: event.target.value as InitialInspection["outcome"] })}>
                         <option value="">미선택</option>
+                        {legacyInspectionOutcomes.some((outcome) => outcome === draft.outcome) &&
+                          <option value={draft.outcome} disabled>{draft.outcome} (기존 결과)</option>}
                         {inspectionOutcomes.map((outcome) => <option key={outcome} value={outcome}>{outcome}</option>)}
                       </select>
                     </label>

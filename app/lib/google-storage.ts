@@ -1,7 +1,7 @@
 import { google } from "googleapis";
 import { Readable } from "node:stream";
-import { randomUUID } from "node:crypto";
-import { emptyInspection, isInitialInspectionTarget, legacyInspectionOutcomes, withDefaultInspectionItems, type InitialInspection, type InspectionRecord } from "./initial-inspection";
+import { createHash } from "node:crypto";
+import { emptyInspection, getCompletedInspectionReturnUpdate, isInitialInspectionTarget, legacyInspectionOutcomes, withDefaultInspectionItems, type InitialInspection, type InspectionRecord } from "./initial-inspection";
 
 export type AppPhoto = {
   url: string;
@@ -221,20 +221,52 @@ export async function listInitialInspections(): Promise<InspectionRecord[]> {
 
 let inspectionWrites: Promise<unknown> = Promise.resolve();
 
+async function syncCompletedInspectionToReturn(id: string) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const entry = (await recordsWithRowNumbers(true)).find(({ row }) => row[0] === id);
+    const record = entry && rowToRecord(entry.row);
+    if (!entry || !record || !isInitialInspectionTarget(record)) return;
+    const update = getCompletedInspectionReturnUpdate(inspectionFromRow(entry.row));
+    if (!update || (entry.row[7] === update[0] && entry.row[8] === update[1])) return;
+    try {
+      await updateRow(`'${RECORDS_SHEET_NAME}'!H${entry.rowNumber}:I${entry.rowNumber}`, update);
+    } catch (error) {
+      if (attempt === 2) throw error;
+      continue;
+    }
+    const latest = (await recordsWithRowNumbers(true)).find(({ row }) => row[0] === id);
+    if (latest?.row[13] === entry.row[13]) return;
+  }
+  throw new Error("검수 상세는 저장됐습니다. 다시 저장하여 검사결과와 이동/처리를 반영해 주세요.");
+}
+
+async function finishSavedInitialInspection(id: string, inspection: InitialInspection) {
+  if (getCompletedInspectionReturnUpdate(inspection)) {
+    try {
+      await syncCompletedInspectionToReturn(id);
+    } catch {
+      return "sync-pending" as const;
+    }
+  }
+  return inspection;
+}
+
 export function saveInitialInspection(id: string, draft: Omit<InitialInspection, "outcome"> & Partial<Pick<InitialInspection, "outcome">>) {
   const write = inspectionWrites.then(async () => {
     const existing = (await recordsWithRowNumbers(true)).find(({ row }) => row[0] === id);
     const record = existing && rowToRecord(existing.row);
     if (!existing || !record || !isInitialInspectionTarget(record)) return "missing";
     const current = inspectionFromRow(existing.row);
+    const revision = createHash("sha256").update(JSON.stringify([id, draft])).digest("hex");
+    if (current.revision === revision) return finishSavedInitialInspection(id, current);
     if (current.revision !== draft.revision) return "conflict";
     if (legacyInspectionOutcomes.some((outcome) => outcome === draft.outcome) && draft.outcome !== current.outcome) return "invalid-outcome";
 
-    const inspection = { ...draft, outcome: draft.outcome ?? current.outcome, revision: randomUUID() };
+    const inspection = { ...draft, outcome: draft.outcome ?? current.outcome, revision };
     const serialized = JSON.stringify(inspection);
     if (!existing.row[13]) {
       await updateRow(`'${RECORDS_SHEET_NAME}'!N${existing.rowNumber}`, [serialized]);
-      return inspection;
+      return finishSavedInitialInspection(id, inspection);
     }
 
     const { sheets } = getGoogleClients();
@@ -255,7 +287,8 @@ export function saveInitialInspection(id: string, draft: Omit<InitialInspection,
         }],
       },
     });
-    return result.data.replies?.[0]?.findReplace?.occurrencesChanged === 1 ? inspection : "conflict";
+    if (result.data.replies?.[0]?.findReplace?.occurrencesChanged !== 1) return "conflict";
+    return finishSavedInitialInspection(id, inspection);
   });
   inspectionWrites = write.catch(() => undefined);
   return write;

@@ -5,6 +5,12 @@ export const inspectionStatuses = ["미검수", "검수 중", "검수 완료"] a
 export const initialInspectionReturnTypes = ["일반반품", "변심반품", "불량교환", "불량반품"];
 export const inspectionOutcomes = ["리턴", "리퍼(AS)", "리퍼(기부)", "재생불가"] as const;
 export const legacyInspectionOutcomes = ["리퍼", "불량"] as const;
+const returnUpdatesByOutcome = {
+  "리턴": ["안성물류이동", "정상확인"],
+  "리퍼(AS)": ["안성물류이동", "리퍼"],
+  "리퍼(기부)": ["안성물류이동", "리퍼"],
+  "재생불가": ["안성물류폐기이동", "불량판정"],
+} satisfies Record<(typeof inspectionOutcomes)[number], [string, string]>;
 export const attachmentTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "video/mp4", "video/quicktime", "video/webm"];
 export const attachmentMaxBytes = 4 * 1024 * 1024;
 export const defaultInspectionItems = [
@@ -32,6 +38,11 @@ export type InspectionRecord = {
   returnType: string;
   inspection: InitialInspection;
 };
+
+export function getCompletedInspectionReturnUpdate(inspection: InitialInspection) {
+  const outcome = inspectionOutcomes.find((value) => value === inspection.outcome);
+  return inspection.status === "검수 완료" && outcome ? returnUpdatesByOutcome[outcome] : undefined;
+}
 
 export function isAllStainlessWasher(name: string) {
   const compact = name.replace(/[^가-힣a-z0-9]/gi, "");

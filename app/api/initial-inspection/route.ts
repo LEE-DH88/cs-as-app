@@ -68,6 +68,9 @@ export async function PATCH(request: Request) {
     });
     if (result === "missing") return Response.json({ error: "검수 대상 기록이 없습니다." }, { status: 404 });
     if (result === "invalid-outcome") return Response.json({ error: "새 검수 결과 항목을 선택해 주세요." }, { status: 400 });
+    if (result === "sync-pending") {
+      return Response.json({ error: "검수 상세는 저장됐습니다. 다시 저장하여 검사결과와 이동/처리를 반영해 주세요." }, { status: 503 });
+    }
     if (result === "conflict") {
       return Response.json({ error: "다른 팀원이 먼저 저장했습니다. 최신 기록을 불러와 내용을 확인해 주세요." }, { status: 409 });
     }

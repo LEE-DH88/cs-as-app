@@ -64,6 +64,7 @@ type InspectionResult =
   | "정상화 완료"
   | "불량판정"
   | "불량 판정"
+  | "리퍼"
   | "후속 확인 필요";
 
 type UploadedPhoto = {
@@ -236,6 +237,7 @@ const RESULT_TYPES: InspectionResult[] = [
   "검사 대기",
   "정상확인",
   "불량판정",
+  "리퍼",
   "후속 확인 필요",
 ];
 
@@ -605,7 +607,7 @@ function buildReportSummary(
   };
 }
 function getProcessActionsByInspectionResult(value: InspectionResult): ProcessAction[] {
-  if (isNormalInspectionResult(value)) {
+  if (isNormalInspectionResult(value) || value === "리퍼") {
     return ["안성물류이동"];
   }
 
@@ -627,7 +629,7 @@ function getDefaultProcessActionByInspectionResult(
     return normalizedCurrentProcessAction;
   }
 
-  if (isNormalInspectionResult(value)) {
+  if (isNormalInspectionResult(value) || value === "리퍼") {
     return "안성물류이동";
   }
 

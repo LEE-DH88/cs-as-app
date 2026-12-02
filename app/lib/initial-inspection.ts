@@ -2,6 +2,7 @@ import type { AppPhoto } from "./google-storage";
 
 export const WASHER_NAME = "꿈비 올스텐 안심건조 젖병소독세척기";
 export const inspectionStatuses = ["미검수", "검수 중", "검수 완료"] as const;
+export const initialInspectionReturnTypes = ["일반반품", "변심반품", "불량교환", "불량반품"];
 export const inspectionOutcomes = ["리턴", "리퍼(AS)", "리퍼(기부)", "재생불가"] as const;
 export const legacyInspectionOutcomes = ["리퍼", "불량"] as const;
 export const attachmentTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "video/mp4", "video/quicktime", "video/webm"];
@@ -39,7 +40,7 @@ export function isAllStainlessWasher(name: string) {
 
 export function isInitialInspectionTarget(record: { productName: string; returnType: string }) {
   return isAllStainlessWasher(record.productName) &&
-    (record.returnType === "일반반품" || record.returnType === "변심반품");
+    initialInspectionReturnTypes.includes(record.returnType);
 }
 
 export function emptyInspection(inspectionResult = ""): InitialInspection {

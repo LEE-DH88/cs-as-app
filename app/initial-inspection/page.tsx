@@ -11,6 +11,7 @@ import {
   defaultInspectionItems,
   defectCauseLimit,
   driveAttachmentUrl,
+  initialInspectionReturnTypes,
   inspectionChecklistLimit,
   inspectionOutcomes,
   inspectionStatuses,
@@ -150,7 +151,7 @@ export default function InitialInspectionPage() {
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-black sm:text-3xl">올스텐 젖병세척기 초기 검수</h1>
-            <p className="mt-2 text-sm text-slate-600">일반반품·변심반품 {ready ? `${records.length}건` : ""}</p>
+            <p className="mt-2 text-sm text-slate-600">{initialInspectionReturnTypes.join("·")} {ready ? `${records.length}건` : ""}</p>
           </div>
           <Button variant="outline" onClick={refresh} disabled={Boolean(busy)}>최신 기록 불러오기</Button>
         </header>

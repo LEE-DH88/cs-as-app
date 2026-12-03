@@ -25,6 +25,7 @@ export type AppReturnRecord = {
   note: string;
   invoicePhotos: AppPhoto[];
   productPhotos: AppPhoto[];
+  inspectionAttachments?: InitialInspection["attachments"];
 };
 
 const RECORDS_SHEET_NAME = "반품기록";
@@ -326,9 +327,18 @@ export function saveInitialInspection(id: string, draft: Omit<InitialInspection,
   return write;
 }
 
-export async function listReturnRecords(options?: { startDate?: string; endDate?: string }) {
-  const records = (await recordsWithRowNumbers())
-    .map(({ row }) => rowToRecord(row))
+export async function listReturnRecords(options?: { startDate?: string; endDate?: string; includeInspectionAttachments?: boolean }) {
+  const records = (await recordsWithRowNumbers(options?.includeInspectionAttachments ? "N" : "M"))
+    .map(({ row }) => {
+      const record = rowToRecord(row);
+      if (!record || !row[13] || !isInitialInspectionTarget(record)) return record;
+      try {
+        const { attachments } = inspectionFromRow(row);
+        return attachments.length ? { ...record, inspectionAttachments: attachments } : record;
+      } catch {
+        return record;
+      }
+    })
     .filter((record): record is AppReturnRecord => record !== null)
     .filter((record) => {
       const date = dateOnly(record.createdAt);

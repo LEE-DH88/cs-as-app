@@ -3,7 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { isAllStainlessWasher, WASHER_NAME } from "@/app/lib/initial-inspection";
+import { isAllStainlessWasher, isInitialInspectionTarget, WASHER_NAME, type InitialInspection } from "@/app/lib/initial-inspection";
 import {
   Camera,
   ClipboardList,
@@ -89,6 +89,7 @@ type ReturnRecord = {
   note: string;
   invoicePhotos: UploadedPhoto[];
   productPhotos: UploadedPhoto[];
+  inspectionAttachments?: InitialInspection["attachments"];
 };
 
 type InlineEditDraft = {
@@ -1976,7 +1977,7 @@ async function compressImage(file: File): Promise<File> {
 }
 
 
-function openPhotoInNewTab(photo: UploadedPhoto) {
+function openPhotoInNewTab(photo: { url: string }) {
   if (!photo.url) {
     window.alert("사진은 기록 저장 후 Google Drive에서 열 수 있습니다.");
     return;
@@ -2194,7 +2195,14 @@ export default function ReturnRecordApp() {
     setRecords((prev) => {
       const exists = prev.some((record) => record.id === nextRecord.id);
       const nextRecords = exists
-        ? prev.map((record) => (record.id === nextRecord.id ? nextRecord : record))
+        ? prev.map((record) => record.id === nextRecord.id
+          ? {
+            ...nextRecord,
+            inspectionAttachments: isInitialInspectionTarget(nextRecord)
+              ? nextRecord.inspectionAttachments ?? record.inspectionAttachments
+              : undefined,
+          }
+          : record)
         : [nextRecord, ...prev];
 
       return sortRecordsForDisplay(nextRecords);
@@ -6761,8 +6769,14 @@ export default function ReturnRecordApp() {
                           const ageDays = getRecordAgeDays(record.createdAt);
                           const isExpired = isPhotoRetentionExpired(record.createdAt);
                           const isExpanded = expandedPhotoRecordIds.includes(record.id);
+                          const inspectionAttachments = record.inspectionAttachments || [];
+                          const visibleInvoicePhotos = isExpired ? [] : invoicePhotoList;
+                          const productMedia = Array.from(new Map(
+                            (isExpired ? inspectionAttachments : [...productPhotoList, ...inspectionAttachments])
+                              .map((item) => [item.url, item]),
+                          ).values());
 
-                          if (totalPhotoCount === 0) {
+                          if (totalPhotoCount === 0 && productMedia.length === 0) {
                             return (
                               <div className="mt-4 rounded-2xl border border-dashed p-4 text-sm text-slate-500">
                                 등록된 사진이 없습니다.
@@ -6770,8 +6784,7 @@ export default function ReturnRecordApp() {
                             );
                           }
 
-                          if (isExpired) {
-                            return (
+                          const retentionWarning = isExpired && totalPhotoCount > 0 ? (
                               <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
                                 <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                                   <div>
@@ -6797,19 +6810,19 @@ export default function ReturnRecordApp() {
                                   </Button>
                                 </div>
                               </div>
-                            );
-                          }
+                          ) : null;
 
+                          if (isExpired && productMedia.length === 0) return retentionWarning;
                           return (
                             <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">
                               <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                                 <div>
-                                  <p className="font-bold text-slate-800">사진 보관 중</p>
+                                  <p className="font-bold text-slate-800">{inspectionAttachments.length ? "사진·영상 보관 중" : "사진 보관 중"}</p>
                                   <p className="mt-1 text-sm text-slate-600">
-                                    최근 90일 이내 기록입니다. 사진 버튼은 접힘 처리되어 필요할 때만 열 수 있습니다.
+                                    사진과 영상은 보기 버튼을 눌렀을 때 열립니다.
                                   </p>
                                   <p className="mt-1 text-xs text-slate-500">
-                                    경과일: {ageDays ?? "확인 불가"}일 / 송장 {invoicePhotoList.length}장 / 제품 {productPhotoList.length}장
+                                    경과일: {ageDays ?? "확인 불가"}일 / 송장 {visibleInvoicePhotos.length}장 / 제품 {productMedia.length}개
                                   </p>
                                 </div>
                                 <Button
@@ -6822,18 +6835,19 @@ export default function ReturnRecordApp() {
                                   {isExpanded ? "사진 버튼 닫기" : "사진 보기 버튼 열기"}
                                 </Button>
                               </div>
+                              {retentionWarning}
 
                               {isExpanded && (
                                 <div className="mt-4 grid gap-4 lg:grid-cols-2">
                                   <div>
                                     <p className="mb-2 font-medium">송장 사진</p>
-                                    {invoicePhotoList.length === 0 ? (
+                                    {visibleInvoicePhotos.length === 0 ? (
                                       <div className="rounded-2xl border border-dashed bg-white p-4 text-sm text-slate-500">
                                         등록된 송장 사진이 없습니다.
                                       </div>
                                     ) : (
                                       <div className="grid gap-3 sm:grid-cols-2">
-                                        {invoicePhotoList.map((photo, index) => (
+                                        {visibleInvoicePhotos.map((photo, index) => (
                                           <div
                                             key={photo.url}
                                             className="rounded-2xl border bg-white p-3 text-sm"
@@ -6864,37 +6878,41 @@ export default function ReturnRecordApp() {
 
                                   <div>
                                     <p className="mb-2 font-medium">제품 사진</p>
-                                    {productPhotoList.length === 0 ? (
+                                    {productMedia.length === 0 ? (
                                       <div className="rounded-2xl border border-dashed bg-white p-4 text-sm text-slate-500">
                                         등록된 제품 사진이 없습니다.
                                       </div>
                                     ) : (
                                       <div className="grid gap-3 sm:grid-cols-2">
-                                        {productPhotoList.map((photo, index) => (
-                                          <div
-                                            key={photo.url}
-                                            className="rounded-2xl border bg-white p-3 text-sm"
-                                          >
-                                            <p className="font-semibold text-slate-700">
-                                              제품사진 {index + 1}
-                                            </p>
-                                            <p className="mt-1 truncate font-medium">
-                                              {photo.filename}
-                                            </p>
-                                            <p className="text-slate-500">
-                                              {formatBytes(photo.size)}
-                                            </p>
-                                            <Button
-                                              type="button"
-                                              variant="outline"
-                                              size="sm"
-                                              className="mt-3 w-full rounded-xl"
-                                              onClick={() => openPhotoInNewTab(photo)}
+                                        {productMedia.map((photo, index) => {
+                                          const mediaLabel = "contentType" in photo && photo.contentType?.startsWith("video/")
+                                            ? "영상" : "size" in photo ? "사진" : "첨부";
+                                          return (
+                                            <div
+                                              key={photo.url}
+                                              className="rounded-2xl border bg-white p-3 text-sm"
                                             >
-                                              사진 보기
-                                            </Button>
-                                          </div>
-                                        ))}
+                                              <p className="font-semibold text-slate-700">
+                                                제품 {mediaLabel} {index + 1}
+                                              </p>
+                                              <p className="mt-1 truncate font-medium">
+                                                {photo.filename}
+                                              </p>
+                                              {"size" in photo && <p className="text-slate-500">
+                                                {formatBytes(photo.size)}
+                                              </p>}
+                                              <Button
+                                                type="button"
+                                                variant="outline"
+                                                size="sm"
+                                                className="mt-3 w-full rounded-xl"
+                                                onClick={() => openPhotoInNewTab(photo)}
+                                              >
+                                                {mediaLabel} 보기
+                                              </Button>
+                                            </div>
+                                          );
+                                        })}
                                       </div>
                                     )}
                                   </div>

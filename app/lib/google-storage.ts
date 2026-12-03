@@ -1,6 +1,7 @@
 import { google } from "googleapis";
 import { Readable } from "node:stream";
 import { createHash } from "node:crypto";
+import { feedOrderNumbers, feedTrackingNumber, inspectionFeedNote, inspectionSince, isCompletedReturnResult, timeStamp } from "./inspection-feed";
 import { emptyInspection, getCompletedInspectionReturnUpdate, isInitialInspectionTarget, legacyInspectionOutcomes, withDefaultInspectionItems, type InitialInspection, type InspectionRecord } from "./initial-inspection";
 
 export type AppPhoto = {
@@ -195,8 +196,8 @@ async function updateRow(range: string, values: string[]) {
   });
 }
 
-async function recordsWithRowNumbers(includeInspection = false) {
-  const values = await getValues(`'${RECORDS_SHEET_NAME}'!A:${includeInspection ? "N" : "M"}`);
+async function recordsWithRowNumbers(lastColumn: "M" | "N" | "P" = "M") {
+  const values = await getValues(`'${RECORDS_SHEET_NAME}'!A:${lastColumn}`);
   if (values.length === 0) {
     throw new Error("Google Sheets에 '반품기록' 시트가 없습니다. 설정 안내의 초기화 단계를 먼저 진행해주세요.");
   }
@@ -211,7 +212,7 @@ function inspectionFromRow(row: string[]): InitialInspection {
 }
 
 export async function listInitialInspections(): Promise<InspectionRecord[]> {
-  return (await recordsWithRowNumbers(true)).flatMap(({ row }) => {
+  return (await recordsWithRowNumbers("N")).flatMap(({ row }) => {
     const record = rowToRecord(row);
     if (!record || !isInitialInspectionTarget(record)) return [];
     const { id, createdAt, orderNumber, invoiceNumber, customerName, productName, returnType } = record;
@@ -219,11 +220,38 @@ export async function listInitialInspections(): Promise<InspectionRecord[]> {
   }).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }
 
+export async function listInspectionFeed(since: string, until: string) {
+  const returnTypes = new Set(["일반반품", "변심반품", "불량반품", "불량교환"]);
+  return (await recordsWithRowNumbers("P")).flatMap(({ row }) => {
+    if (!row[0] || row[12] || !returnTypes.has(normalized(row[5]))) return [];
+    const orderNumbers = feedOrderNumbers(normalized(row[3]));
+    const trackingNumber = feedTrackingNumber(normalized(row[2]));
+    if (!orderNumbers.length && !trackingNumber) return [];
+    const initial = isInitialInspectionTarget({ returnType: normalized(row[5]), productName: normalized(row[6]) })
+      ? inspectionFromRow(row)
+      : null;
+    const updatedAt = [inspectionSince(row[1] || null), timeStamp(row[14]), timeStamp(initial?.updatedAt)]
+      .filter((value): value is string => value !== null).sort().at(-1);
+    if (!updatedAt || updatedAt < since || updatedAt >= until) return [];
+
+    const result = normalized(row[8]);
+    const completed = initial
+      ? initial.status === "검수 완료" && Boolean(initial.outcome)
+      : isCompletedReturnResult(result);
+    const inspectionResult = completed
+      ? (initial?.outcome === "리턴" ? "정상" : initial?.outcome || result)
+      : (result === "검사 대기" || result === "후속 확인 필요" ? result : null);
+    const completedAt = completed ? timeStamp(initial ? initial.completedAt : row[15]) : null;
+    return [{ orderNumbers, trackingNumber, inspectionResult, inspectionCompleted: completed, completedAt,
+      note: inspectionFeedNote(row[9] || "", initial?.defectCause || ""), updatedAt }];
+  }).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
+}
+
 let inspectionWrites: Promise<unknown> = Promise.resolve();
 
 async function syncCompletedInspectionToReturn(id: string) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const entry = (await recordsWithRowNumbers(true)).find(({ row }) => row[0] === id);
+    const entry = (await recordsWithRowNumbers("N")).find(({ row }) => row[0] === id);
     const record = entry && rowToRecord(entry.row);
     if (!entry || !record || !isInitialInspectionTarget(record)) return;
     const update = getCompletedInspectionReturnUpdate(inspectionFromRow(entry.row));
@@ -234,7 +262,7 @@ async function syncCompletedInspectionToReturn(id: string) {
       if (attempt === 2) throw error;
       continue;
     }
-    const latest = (await recordsWithRowNumbers(true)).find(({ row }) => row[0] === id);
+    const latest = (await recordsWithRowNumbers("N")).find(({ row }) => row[0] === id);
     if (latest?.row[13] === entry.row[13]) return;
   }
   throw new Error("검수 상세는 저장됐습니다. 다시 저장하여 검사결과와 이동/처리를 반영해 주세요.");
@@ -253,7 +281,7 @@ async function finishSavedInitialInspection(id: string, inspection: InitialInspe
 
 export function saveInitialInspection(id: string, draft: Omit<InitialInspection, "outcome"> & Partial<Pick<InitialInspection, "outcome">>) {
   const write = inspectionWrites.then(async () => {
-    const existing = (await recordsWithRowNumbers(true)).find(({ row }) => row[0] === id);
+    const existing = (await recordsWithRowNumbers("N")).find(({ row }) => row[0] === id);
     const record = existing && rowToRecord(existing.row);
     if (!existing || !record || !isInitialInspectionTarget(record)) return "missing";
     const current = inspectionFromRow(existing.row);
@@ -262,7 +290,11 @@ export function saveInitialInspection(id: string, draft: Omit<InitialInspection,
     if (current.revision !== draft.revision) return "conflict";
     if (legacyInspectionOutcomes.some((outcome) => outcome === draft.outcome) && draft.outcome !== current.outcome) return "invalid-outcome";
 
-    const inspection = { ...draft, outcome: draft.outcome ?? current.outcome, revision };
+    const updatedAt = new Date().toISOString();
+    const completedAt = draft.status !== "검수 완료" ? undefined
+      : current.status === "검수 완료" && current.outcome ? current.completedAt
+      : updatedAt;
+    const inspection = { ...draft, outcome: draft.outcome ?? current.outcome, revision, updatedAt, completedAt };
     const serialized = JSON.stringify(inspection);
     if (!existing.row[13]) {
       await updateRow(`'${RECORDS_SHEET_NAME}'!N${existing.rowNumber}`, [serialized]);
@@ -309,15 +341,35 @@ export async function listReturnRecords(options?: { startDate?: string; endDate?
 }
 
 export async function saveReturnRecord(record: AppReturnRecord) {
-  const rows = await recordsWithRowNumbers();
+  const rows = await recordsWithRowNumbers("P");
   const existing = rows.find(({ row }) => normalized(row[0]) === record.id);
+  const now = new Date().toISOString();
+  const columns = recordToRow(record);
+  const completedAt = !isCompletedReturnResult(record.inspectionResult) ? ""
+    : existing && isCompletedReturnResult(existing.row[8]) ? existing.row[15] || ""
+    : now;
 
   if (existing) {
-    await updateRow(`'${RECORDS_SHEET_NAME}'!A${existing.rowNumber}:M${existing.rowNumber}`, recordToRow(record));
+    const range = `'${RECORDS_SHEET_NAME}'!`;
+    const n = existing.rowNumber;
+    const changed = [2, 3, 5, 6, 8, 9].some(index => normalized(existing.row[index]) !== normalized(columns[index]));
+    const { sheets } = getGoogleClients();
+    await sheets.spreadsheets.values.batchUpdate({
+      spreadsheetId: spreadsheetId(),
+      requestBody: {
+        valueInputOption: "RAW",
+        data: [
+          { range: `${range}A${n}:M${n}`, values: [columns] },
+          ...(changed ? [{ range: `${range}O${n}:P${n}`, values: [[now, completedAt]] }] : []),
+        ],
+      },
+    });
   } else {
-    await appendRow(`'${RECORDS_SHEET_NAME}'!A:N`, [
-      ...recordToRow(record),
-      isInitialInspectionTarget(record) ? JSON.stringify(emptyInspection(record.inspectionResult)) : "",
+    const inspection = isInitialInspectionTarget(record) ? emptyInspection(record.inspectionResult) : null;
+    await appendRow(`'${RECORDS_SHEET_NAME}'!A:P`, [
+      ...columns,
+      inspection ? JSON.stringify({ ...inspection, completedAt: inspection.status === "검수 완료" ? now : undefined }) : "",
+      now, completedAt,
     ]);
   }
 
@@ -359,7 +411,7 @@ export async function trashReturnRecord(record: AppReturnRecord) {
 }
 
 export async function cleanExpiredReturnPhotos(dryRun = false) {
-  const rows = (await recordsWithRowNumbers(true)).filter(({ row }) => row[0] && !row[12]);
+  const rows = (await recordsWithRowNumbers("N")).filter(({ row }) => row[0] && !row[12]);
   const today = Date.parse(new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10));
   const cutoff = today - 90 * 86400000;
   const expired = (row: string[]) => Date.parse(dateOnly(row[1])) < cutoff;

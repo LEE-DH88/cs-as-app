@@ -21,6 +21,8 @@ export const defectCauseLimit = 6000;
 
 export type InitialInspection = {
   revision: string;
+  updatedAt?: string;
+  completedAt?: string;
   status: (typeof inspectionStatuses)[number] | "";
   outcome: (typeof inspectionOutcomes)[number] | (typeof legacyInspectionOutcomes)[number] | "";
   checklist: { label: string; checked: boolean }[];

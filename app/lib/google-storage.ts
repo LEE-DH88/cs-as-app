@@ -161,7 +161,7 @@ function rowToRecord(row: string[]): AppReturnRecord | null {
     productName: normalized(row[6]),
     processAction: normalized(row[7]) || "미선택",
     inspectionResult: normalized(row[8]),
-    note: normalized(row[9]),
+    note: row[9]?.trim() || "",
     invoicePhotos: parsePhotos(row[10]),
     productPhotos: parsePhotos(row[11]),
   };
@@ -250,15 +250,23 @@ export async function listInspectionFeed(since: string, until: string) {
 
 let inspectionWrites: Promise<unknown> = Promise.resolve();
 
-async function syncCompletedInspectionToReturn(id: string) {
+async function syncInitialInspectionToReturn(id: string) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const entry = (await recordsWithRowNumbers("N")).find(({ row }) => row[0] === id);
     const record = entry && rowToRecord(entry.row);
     if (!entry || !record || !isInitialInspectionTarget(record)) return;
-    const update = getCompletedInspectionReturnUpdate(inspectionFromRow(entry.row));
-    if (!update || (entry.row[7] === update[0] && entry.row[8] === update[1])) return;
+    const inspection = inspectionFromRow(entry.row);
+    const update = getCompletedInspectionReturnUpdate(inspection);
+    const updateResult = update && (entry.row[7] !== update[0] || entry.row[8] !== update[1]);
+    const updateNote = inspection.syncDefectCause && (entry.row[9] || "") !== inspection.defectCause;
+    if (!updateResult && !updateNote) return;
+
+    const values = updateResult ? [...update] : [];
+    if (updateNote) values.push(inspection.defectCause);
+    const n = entry.rowNumber;
+    const range = updateResult ? `H${n}:${updateNote ? "J" : "I"}${n}` : `J${n}`;
     try {
-      await updateRow(`'${RECORDS_SHEET_NAME}'!H${entry.rowNumber}:I${entry.rowNumber}`, update);
+      await updateRow(`'${RECORDS_SHEET_NAME}'!${range}`, values);
     } catch (error) {
       if (attempt === 2) throw error;
       continue;
@@ -266,13 +274,13 @@ async function syncCompletedInspectionToReturn(id: string) {
     const latest = (await recordsWithRowNumbers("N")).find(({ row }) => row[0] === id);
     if (latest?.row[13] === entry.row[13]) return;
   }
-  throw new Error("검수 상세는 저장됐습니다. 다시 저장하여 검사결과와 이동/처리를 반영해 주세요.");
+  throw new Error("반품 기록을 최신 검수 상세에 맞추지 못했습니다.");
 }
 
 async function finishSavedInitialInspection(id: string, inspection: InitialInspection) {
-  if (getCompletedInspectionReturnUpdate(inspection)) {
+  if (inspection.syncDefectCause || getCompletedInspectionReturnUpdate(inspection)) {
     try {
-      await syncCompletedInspectionToReturn(id);
+      await syncInitialInspectionToReturn(id);
     } catch {
       return "sync-pending" as const;
     }
@@ -295,7 +303,8 @@ export function saveInitialInspection(id: string, draft: Omit<InitialInspection,
     const completedAt = draft.status !== "검수 완료" ? undefined
       : current.status === "검수 완료" && current.outcome ? current.completedAt
       : updatedAt;
-    const inspection = { ...draft, outcome: draft.outcome ?? current.outcome, revision, updatedAt, completedAt };
+    const syncDefectCause = draft.defectCause !== current.defectCause;
+    const inspection = { ...draft, outcome: draft.outcome ?? current.outcome, revision, updatedAt, completedAt, syncDefectCause };
     const serialized = JSON.stringify(inspection);
     if (!existing.row[13]) {
       await updateRow(`'${RECORDS_SHEET_NAME}'!N${existing.rowNumber}`, [serialized]);

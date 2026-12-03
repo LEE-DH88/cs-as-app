@@ -15,7 +15,7 @@ export async function GET(request: Request) {
     const records = await listReturnRecords({
       startDate: searchParams.get("startDate") || undefined,
       endDate: searchParams.get("endDate") || undefined,
-      includeInspectionAttachments: true,
+      includeInitialInspectionDetails: true,
     });
     return NextResponse.json({ records });
   } catch (error) {

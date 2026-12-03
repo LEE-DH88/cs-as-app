@@ -26,6 +26,7 @@ export type AppReturnRecord = {
   invoicePhotos: AppPhoto[];
   productPhotos: AppPhoto[];
   inspectionAttachments?: InitialInspection["attachments"];
+  refurbishmentOutcome?: "리퍼(기부)" | "리퍼(AS)";
 };
 
 const RECORDS_SHEET_NAME = "반품기록";
@@ -336,14 +337,21 @@ export function saveInitialInspection(id: string, draft: Omit<InitialInspection,
   return write;
 }
 
-export async function listReturnRecords(options?: { startDate?: string; endDate?: string; includeInspectionAttachments?: boolean }) {
-  const records = (await recordsWithRowNumbers(options?.includeInspectionAttachments ? "N" : "M"))
+export async function listReturnRecords(options?: { startDate?: string; endDate?: string; includeInitialInspectionDetails?: boolean }) {
+  const records = (await recordsWithRowNumbers(options?.includeInitialInspectionDetails ? "N" : "M"))
     .map(({ row }) => {
       const record = rowToRecord(row);
       if (!record || !row[13] || !isInitialInspectionTarget(record)) return record;
       try {
-        const { attachments } = inspectionFromRow(row);
-        return attachments.length ? { ...record, inspectionAttachments: attachments } : record;
+        const { attachments, outcome } = inspectionFromRow(row);
+        const refurbishmentOutcome = record.inspectionResult === "리퍼" && (outcome === "리퍼(기부)" || outcome === "리퍼(AS)")
+          ? outcome
+          : undefined;
+        return {
+          ...record,
+          ...(attachments.length ? { inspectionAttachments: attachments } : {}),
+          ...(refurbishmentOutcome ? { refurbishmentOutcome } : {}),
+        };
       } catch {
         return record;
       }

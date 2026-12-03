@@ -90,6 +90,7 @@ type ReturnRecord = {
   invoicePhotos: UploadedPhoto[];
   productPhotos: UploadedPhoto[];
   inspectionAttachments?: InitialInspection["attachments"];
+  refurbishmentOutcome?: "리퍼(기부)" | "리퍼(AS)";
 };
 
 type InlineEditDraft = {
@@ -2201,6 +2202,9 @@ export default function ReturnRecordApp() {
             inspectionAttachments: isInitialInspectionTarget(nextRecord)
               ? nextRecord.inspectionAttachments ?? record.inspectionAttachments
               : undefined,
+            refurbishmentOutcome: nextRecord.inspectionResult === "리퍼" && isInitialInspectionTarget(nextRecord)
+              ? nextRecord.refurbishmentOutcome ?? record.refurbishmentOutcome
+              : undefined,
           }
           : record)
         : [nextRecord, ...prev];
@@ -2605,6 +2609,7 @@ export default function ReturnRecordApp() {
           record.returnType,
           record.productName,
           record.inspectionResult,
+          record.refurbishmentOutcome,
           record.processAction || "미선택",
           getProcessActionDisplayName(record.processAction),
           record.note,
@@ -6347,7 +6352,7 @@ export default function ReturnRecordApp() {
                               <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
                                 {isInlineEditing
                                   ? inlineEditDraft.inspectionResult
-                                  : record.inspectionResult}
+                                  : record.refurbishmentOutcome || record.inspectionResult}
                               </span>
                               <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">
                                 {getProcessActionDisplayName(

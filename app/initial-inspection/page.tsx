@@ -102,6 +102,17 @@ export default function InitialInspectionPage() {
     });
   }
 
+  function downloadExcel() {
+    void run("엑셀 파일 준비 중", async () => {
+      const [{ records }, { downloadInitialInspectionExcel }] = await Promise.all([
+        request<{ records: InspectionRecord[] }>(),
+        import("@/app/lib/initial-inspection-excel"),
+      ]);
+      if (!records.length) throw new Error("다운로드할 검수 기록이 없습니다.");
+      downloadInitialInspectionExcel(records, window.location.origin);
+    });
+  }
+
   function save(inspection: InitialInspection) {
     void run("저장 중", async () => {
       const result = await request<{ inspection: InitialInspection }>({
@@ -153,7 +164,11 @@ export default function InitialInspectionPage() {
             <h1 className="text-2xl font-black sm:text-3xl">올스텐 젖병세척기 초기 검수</h1>
             <p className="mt-2 text-sm text-slate-600">{initialInspectionReturnTypes.join("·")} {ready ? `${records.length}건` : ""}</p>
           </div>
-          <Button variant="outline" onClick={refresh} disabled={Boolean(busy)}>최신 기록 불러오기</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={downloadExcel} disabled={Boolean(busy) || !records.length}
+              className="bg-cyan-800 text-white hover:bg-cyan-900">엑셀 다운로드</Button>
+            <Button variant="outline" onClick={refresh} disabled={Boolean(busy)}>최신 기록 불러오기</Button>
+          </div>
         </header>
 
         {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}</p>}

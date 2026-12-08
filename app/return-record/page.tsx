@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { isAllStainlessWasher, isInitialInspectionTarget, WASHER_NAME, type InitialInspection } from "@/app/lib/initial-inspection";
+import { getProcessActionDisplayName } from "@/app/lib/return-process-action";
 import {
   Camera,
   ClipboardList,
@@ -217,13 +218,6 @@ const PROCESS_ACTIONS: ProcessAction[] = [
   "자체 B급활용",
   "안성물류폐기이동",
 ];
-
-function getProcessActionDisplayName(value?: ProcessAction | string) {
-  if (!value) return "미선택";
-  if (value === "자체 B급활용") return "원자재화";
-  if (value === "안성물류폐기이동") return "안성폐기";
-  return value;
-}
 
 function normalizeProcessActionValue(value?: ProcessAction | string): ProcessAction {
   if (!value) return "미선택";

@@ -39,6 +39,7 @@ export type InspectionRecord = {
   customerName: string;
   productName: string;
   returnType: string;
+  processAction?: string;
   inspection: InitialInspection;
 };
 

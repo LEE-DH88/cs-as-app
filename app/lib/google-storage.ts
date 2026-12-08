@@ -217,8 +217,8 @@ export async function listInitialInspections(): Promise<InspectionRecord[]> {
   return (await recordsWithRowNumbers("N")).flatMap(({ row }) => {
     const record = rowToRecord(row);
     if (!record || !isInitialInspectionTarget(record)) return [];
-    const { id, createdAt, orderNumber, invoiceNumber, customerName, productName, returnType } = record;
-    return [{ id, createdAt, orderNumber, invoiceNumber, customerName, productName, returnType, inspection: inspectionFromRow(row) }];
+    const { id, createdAt, orderNumber, invoiceNumber, customerName, productName, returnType, processAction } = record;
+    return [{ id, createdAt, orderNumber, invoiceNumber, customerName, productName, returnType, processAction, inspection: inspectionFromRow(row) }];
   }).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
 }
 

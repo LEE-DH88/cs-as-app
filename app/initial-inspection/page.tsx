@@ -104,12 +104,18 @@ export default function InitialInspectionPage() {
 
   function downloadExcel() {
     void run("엑셀 파일 준비 중", async () => {
-      const [{ records }, { downloadInitialInspectionExcel }] = await Promise.all([
-        request<{ records: InspectionRecord[] }>(),
-        import("@/app/lib/initial-inspection-excel"),
-      ]);
-      if (!records.length) throw new Error("다운로드할 검수 기록이 없습니다.");
-      downloadInitialInspectionExcel(records, window.location.origin);
+      const response = await fetch(`${endpoint}/export`, { cache: "no-store" });
+      if (!response.ok) {
+        const result = await response.json().catch(() => null);
+        throw new Error(result?.error || "엑셀 파일을 내려받지 못했습니다.");
+      }
+      const filename = response.headers.get("content-disposition")?.split("''")[1];
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename ? decodeURIComponent(filename) : "올스텐_초기검수_정리.xlsx";
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     });
   }
 

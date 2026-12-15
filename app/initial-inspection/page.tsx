@@ -33,6 +33,7 @@ async function request<T>(options?: RequestInit): Promise<T> {
 
 export default function InitialInspectionPage() {
   const [records, setRecords] = useState<InspectionRecord[]>([]);
+  const [uninspectedOnly, setUninspectedOnly] = useState(false);
   const [selectedId, setSelectedId] = useState("");
   const [draft, setDraft] = useState<InitialInspection | null>(null);
   const [driveLink, setDriveLink] = useState("");
@@ -42,6 +43,11 @@ export default function InitialInspectionPage() {
   const [ready, setReady] = useState(false);
   const detailHeading = useRef<HTMLHeadingElement>(null);
   const selectedOrderButton = useRef<HTMLButtonElement>(null);
+  const uninspectedFilterButton = useRef<HTMLButtonElement>(null);
+  const visibleRecords = records
+    .map((record, index) => ({ record, number: index + 1 }))
+    .filter(({ record }) => !uninspectedOnly || record.inspection.status === "미검수")
+    .reverse();
   const selected = records.find(({ id }) => id === selectedId);
   const dirty = Boolean(draft && selected && JSON.stringify(draft) !== JSON.stringify(selected.inspection));
 
@@ -168,9 +174,12 @@ export default function InitialInspectionPage() {
         <header className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <h1 className="text-2xl font-black sm:text-3xl">올스텐 젖병세척기 초기 검수</h1>
-            <p className="mt-2 text-sm text-slate-600">{initialInspectionReturnTypes.join("·")} {ready ? `${records.length}건` : ""}</p>
+            <p className="mt-2 text-sm text-slate-600">{initialInspectionReturnTypes.join("·")} {ready ? (uninspectedOnly ? `${visibleRecords.length}건 / 전체 ${records.length}건` : `${records.length}건`) : ""}</p>
           </div>
           <div className="flex flex-wrap gap-2">
+            <Button type="button" ref={uninspectedFilterButton} variant={uninspectedOnly ? "default" : "outline"}
+              aria-pressed={uninspectedOnly} aria-controls="initial-inspection-list"
+              onClick={() => setUninspectedOnly((current) => !current)}>미검수만 보기</Button>
             <Button onClick={downloadExcel} disabled={Boolean(busy) || !records.length}
               className="bg-cyan-800 text-white hover:bg-cyan-900">엑셀 다운로드</Button>
             <Button variant="outline" onClick={refresh} disabled={Boolean(busy)}>최신 기록 불러오기</Button>
@@ -181,7 +190,7 @@ export default function InitialInspectionPage() {
         {(busy || notice) && <p role="status" className="rounded-xl bg-cyan-50 p-3 text-sm text-cyan-900">{busy || notice}</p>}
 
         <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-          <section aria-label="검수 대상" className="overflow-x-auto rounded-2xl border bg-white">
+          <section id="initial-inspection-list" aria-label="검수 대상" className="overflow-x-auto rounded-2xl border bg-white">
             <table className="w-full text-left text-sm">
               <thead className="bg-slate-100 text-slate-700">
                 <tr>
@@ -190,7 +199,7 @@ export default function InitialInspectionPage() {
                 </tr>
               </thead>
               <tbody>
-                {records.map((record, index) => ({ record, number: index + 1 })).reverse().map(({ record, number }) => (
+                {visibleRecords.map(({ record, number }) => (
                   <tr key={record.id} className={record.id === selectedId ? "border-t bg-cyan-50" : "border-t"}>
                     <td className="px-3 py-3 tabular-nums">{number}</td>
                     <td className="px-3 py-3">
@@ -210,8 +219,10 @@ export default function InitialInspectionPage() {
                 ))}
               </tbody>
             </table>
-            {!records.length && <p className="p-5 text-sm text-slate-600">
-              {ready ? "검수 대상 반품이 없습니다." : error ? "최신 기록 불러오기로 다시 시도해 주세요." : "기록을 불러오는 중입니다."}
+            {!visibleRecords.length && <p className="p-5 text-sm text-slate-600">
+              {ready
+                ? (uninspectedOnly ? "미검수 건이 없습니다." : "검수 대상 반품이 없습니다.")
+                : error ? "최신 기록 불러오기로 다시 시도해 주세요." : "기록을 불러오는 중입니다."}
             </p>}
           </section>
 
@@ -220,7 +231,7 @@ export default function InitialInspectionPage() {
               <h2 id="inspection-detail" ref={detailHeading} tabIndex={-1} className="scroll-mt-5 text-lg font-bold">검수 상세</h2>
               {selected && (
                 <Button type="button" variant="outline" className="lg:hidden" onClick={() => {
-                  const button = selectedOrderButton.current;
+                  const button = selectedOrderButton.current ?? uninspectedFilterButton.current;
                   if (!button?.isConnected) return;
                   button.focus({ preventScroll: true });
                   button.scrollIntoView({ block: "center", behavior: "instant" });

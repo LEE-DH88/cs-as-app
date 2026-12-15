@@ -1,10 +1,11 @@
 // LEFT_TABS_PRODUCT_NORMALIZED_2026_06_16
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { isAllStainlessWasher, isInitialInspectionTarget, WASHER_NAME, type InitialInspection } from "@/app/lib/initial-inspection";
 import { getProcessActionDisplayName } from "@/app/lib/return-process-action";
+import { matchRegisteredOcrProduct } from "@/app/lib/ocr-product-match";
 import {
   Camera,
   ClipboardList,
@@ -2038,6 +2039,7 @@ export default function ReturnRecordApp() {
     string[]
   >([]);
   const [customProductOptions, setCustomProductOptions] = useState<string[]>([]);
+  const productOptionsRequest = useRef<Promise<string[] | undefined> | null>(null);
   const [loadingNoteOptions, setLoadingNoteOptions] = useState(false);
   const [savingNoteOption, setSavingNoteOption] = useState(false);
   const [loadingProductOptions, setLoadingProductOptions] = useState(false);
@@ -2387,6 +2389,7 @@ export default function ReturnRecordApp() {
       }
 
       setCustomProductOptions(nextOptions);
+      return nextOptions;
     } catch (error) {
       setStatusError(
         error instanceof Error
@@ -2403,7 +2406,12 @@ export default function ReturnRecordApp() {
   }, []);
 
   useEffect(() => {
-    fetchCustomProductOptions();
+    if (productOptionsRequest.current) return;
+    const pending = fetchCustomProductOptions();
+    productOptionsRequest.current = pending;
+    void pending.finally(() => {
+      if (productOptionsRequest.current === pending) productOptionsRequest.current = null;
+    });
   }, []);
 
   const productOptionsForSelect = useMemo(
@@ -3064,10 +3072,6 @@ export default function ReturnRecordApp() {
     setEditingCreatedAt(null);
   }
 
-  function getSelectableProductOptions() {
-    return productOptionsForSelect.filter((option) => option && option !== "직접입력");
-  }
-
   function normalizeProductOcrAliases(value?: string) {
     return (value || "")
       .normalize("NFKC")
@@ -3076,323 +3080,6 @@ export default function ReturnRecordApp() {
       .replace(/배\s*이?\s*지/g, "베이지")
       .replace(/배\s*이?\s*자/g, "베이지")
       .replace(/베\s*이?\s*지/g, "베이지");
-  }
-
-  function normalizeProductMatchText(value?: string) {
-    return normalizeProductOcrAliases(value)
-      .replace(/[\r\n]+/g, " ")
-      .replace(/[\[\](){},.ㆍ·:：\/／\\|｜_\-+~!@#$%^&*=<>?"'`]/g, " ")
-      .replace(/\bPO\s*20\d{8,18}\b/gi, " ")
-      .replace(/P\s*[O0]\s*20\d[\d\s-]{8,18}/gi, " ")
-      .replace(/\b20\d[\d\s-]{8,18}\b/g, " ")
-      .replace(/꿈비|곰비|품명|제품명|상품명|모델명|주문번호|운송장번호|송장번호|링크맘|엄감|일반반품|변심반품|불량반품|불량교환|검수|가품X|출고반품|반품/g, " ")
-      .replace(/\s+/g, " ")
-      .trim()
-      .toUpperCase();
-  }
-
-  function compactProductMatchText(value?: string) {
-    return normalizeProductMatchText(value).replace(/[^0-9A-Z가-힣]/g, "");
-  }
-
-  function getProductMatchTokens(value?: string) {
-    return normalizeProductMatchText(value)
-      .split(/\s+/g)
-      .map((token) => token.trim())
-      .filter((token) => token.length >= 2)
-      .filter(
-        (token) =>
-          ![
-            "꿈비",
-            "품명",
-            "제품명",
-            "주문번호",
-          ].includes(token)
-      );
-  }
-
-  function getTextSimilarityScore(source: string, option: string) {
-    const sourceCompact = compactProductMatchText(source);
-    const optionCompact = compactProductMatchText(option);
-
-    if (!sourceCompact || !optionCompact) return 0;
-
-    let score = 0;
-
-    if (sourceCompact === optionCompact) score += 1000;
-    if (sourceCompact.includes(optionCompact)) score += 650;
-    if (optionCompact.includes(sourceCompact) && sourceCompact.length >= 3) score += 520;
-
-    const sourceTokens = getProductMatchTokens(source);
-    const optionTokens = getProductMatchTokens(option);
-
-    optionTokens.forEach((token) => {
-      const compactToken = token.replace(/[^0-9A-Z가-힣]/g, "");
-      if (!compactToken) return;
-      if (sourceCompact.includes(compactToken)) score += Math.min(190, compactToken.length * 28);
-    });
-
-    sourceTokens.forEach((token) => {
-      const compactToken = token.replace(/[^0-9A-Z가-힣]/g, "");
-      if (!compactToken) return;
-      if (optionCompact.includes(compactToken)) score += Math.min(150, compactToken.length * 20);
-    });
-
-    const importantKeywords = [
-      "분리형",
-      "일체형",
-      "휴대용",
-      "분유포트",
-      "출수형",
-      "분유쉐이커",
-      "쉐이커",
-      "LED",
-      "젖병살균세척기",
-      "살균세척기",
-      "스팀플러스",
-      "아이스허그",
-      "듀얼팬",
-      "쿨시트",
-      "쿨링커버",
-      "아기띠",
-      "음식물처리기",
-      "세척기",
-    ];
-
-    importantKeywords.forEach((keyword) => {
-      const key = compactProductMatchText(keyword);
-      if (!key) return;
-      if (sourceCompact.includes(key) && optionCompact.includes(key)) score += 90;
-      if (sourceCompact.includes(key) && !optionCompact.includes(key)) score -= 12;
-    });
-
-    const colorKeywords = [
-      "베이지",
-      "아이보리",
-      "화이트",
-      "블랙",
-      "그레이",
-      "핑크",
-      "민트",
-      "블루",
-      "브라운",
-      "네이비",
-    ];
-    const sourceColors = colorKeywords.filter((color) => sourceCompact.includes(compactProductMatchText(color)));
-    const optionColors = colorKeywords.filter((color) => optionCompact.includes(compactProductMatchText(color)));
-
-    sourceColors.forEach((color) => {
-      const key = compactProductMatchText(color);
-      if (optionCompact.includes(key)) score += 260;
-      if (optionColors.length > 0 && !optionCompact.includes(key)) score -= 220;
-    });
-
-    if (sourceCompact.includes("베이지") && optionCompact.includes("베이지")) {
-      score += 520;
-    }
-
-    if (sourceCompact.includes("베이지") && optionCompact.includes("아이스패밀리")) {
-      score -= 720;
-    }
-
-    if (!sourceCompact.includes("아이스패밀리") && optionCompact.includes("아이스패밀리")) {
-      score -= 460;
-    }
-
-    if (sourceCompact.includes("아이스패밀리") && optionCompact.includes("베이지")) {
-      score -= 220;
-    }
-
-    if (sourceCompact.includes("LED") && !optionCompact.includes("LED") && /쉐이커|세이커/.test(optionCompact)) {
-      score -= 180;
-    }
-
-    if (!sourceCompact.includes("LED") && optionCompact.includes("LED") && /쉐이커|세이커/.test(sourceCompact)) {
-      score -= 120;
-    }
-
-    if (sourceCompact.includes("분리형") && !optionCompact.includes("분리형") && optionCompact.includes("휴대용분유포트")) {
-      score -= 160;
-    }
-
-    if ((sourceCompact.includes("일체형") || sourceCompact.includes("출수형")) && optionCompact.includes("분리형")) {
-      score -= 140;
-    }
-
-    return score;
-  }
-
-  function findColorLockedProductOption(productSource?: string, rawText?: string) {
-    const options = getSelectableProductOptions();
-    const candidates = collectProductNameCandidates(productSource, rawText);
-    const colorKeywords = [
-      "베이지",
-      "아이보리",
-      "화이트",
-      "블랙",
-      "그레이",
-      "핑크",
-      "민트",
-      "블루",
-      "브라운",
-      "네이비",
-    ];
-
-    for (const candidate of candidates) {
-      const candidateCompact = compactProductMatchText(candidate);
-      const candidateColors = colorKeywords.filter((color) =>
-        candidateCompact.includes(compactProductMatchText(color))
-      );
-
-      if (!candidateColors.length) continue;
-
-      const coreKeywords = ["아이스허그", "듀얼팬", "쿨시트", "쿨링커버", "아기띠"].filter((keyword) =>
-        candidateCompact.includes(compactProductMatchText(keyword))
-      );
-
-      const matched = options.find((option) => {
-        const optionCompact = compactProductMatchText(option);
-        const colorMatched = candidateColors.some((color) =>
-          optionCompact.includes(compactProductMatchText(color))
-        );
-        if (!colorMatched) return false;
-
-        if (coreKeywords.length >= 2) {
-          return coreKeywords.every((keyword) =>
-            optionCompact.includes(compactProductMatchText(keyword))
-          );
-        }
-
-        return getTextSimilarityScore(candidate, option) >= 260;
-      });
-
-      if (matched) return matched;
-    }
-
-    return "";
-  }
-
-  function findStrongProductOptionByRawText(productSource?: string, rawText?: string) {
-    const colorLockedOption = findColorLockedProductOption(productSource, rawText);
-    if (colorLockedOption) return colorLockedOption;
-
-    const sourceCompact = compactProductMatchText(`${productSource || ""} ${rawText || ""}`);
-    if (!sourceCompact) return "";
-
-    const options = getSelectableProductOptions();
-    const colorKeywords = [
-      "베이지",
-      "아이보리",
-      "화이트",
-      "블랙",
-      "그레이",
-      "핑크",
-      "민트",
-      "블루",
-      "브라운",
-      "네이비",
-    ];
-
-    const sourceColors = colorKeywords.filter((color) =>
-      sourceCompact.includes(compactProductMatchText(color))
-    );
-
-    if (
-      sourceColors.length > 0 &&
-      /아이스허그/.test(sourceCompact) &&
-      /듀얼팬/.test(sourceCompact) &&
-      /쿨시트/.test(sourceCompact)
-    ) {
-      const matched = options.find((option) => {
-        const optionCompact = compactProductMatchText(option);
-        return (
-          /아이스허그/.test(optionCompact) &&
-          /듀얼팬/.test(optionCompact) &&
-          /쿨시트/.test(optionCompact) &&
-          sourceColors.some((color) =>
-            optionCompact.includes(compactProductMatchText(color))
-          )
-        );
-      });
-
-      if (matched) return matched;
-    }
-
-    return "";
-  }
-
-  function findBestProductOption(productSource?: string, rawText?: string) {
-    const forcedOption = findStrongProductOptionByRawText(productSource, rawText);
-    if (forcedOption) return forcedOption;
-
-    const options = getSelectableProductOptions();
-    const sources = collectProductNameCandidates(productSource, rawText);
-
-    let bestOption = "";
-    let bestScore = 0;
-
-    sources.forEach((source, index) => {
-      options.forEach((option) => {
-        let score = getTextSimilarityScore(source, option);
-
-        if (index === 0 && productSource) score += 35;
-        if (/품\s*명|제품명|상품명|모델명/i.test(source)) score += 80;
-        if (/링크맘|엄감|PO\s*20|P\s*[O0]\s*20/i.test(source)) score += 35;
-
-        if (score > bestScore) {
-          bestScore = score;
-          bestOption = option;
-        }
-      });
-    });
-
-    return bestScore >= 95 ? bestOption : "";
-  }
-
-  function normalizeProductName(value?: string, rawText?: string) {
-    const sourceText = `${value || ""} ${rawText || ""}`;
-    if (isAllStainlessWasher(sourceText)) return WASHER_NAME;
-    const compact = compactProductMatchText(sourceText);
-    const options = getSelectableProductOptions();
-    const bestOption = findBestProductOption(value, rawText);
-
-    if (bestOption) return bestOption;
-
-    const pickExistingOption = (target: string) =>
-      options.find((option) => normalizeProductOptionText(option) === target) || "";
-
-    if (/분리형|분리/.test(compact)) {
-      const splitPortablePot = pickExistingOption("(분리형) 휴대용분유포트");
-      if (splitPortablePot) return splitPortablePot;
-    }
-
-    if (/젖병살균세척기|젖병세척기|살균세척기|스팀플러스|스팀PLUS/i.test(compact)) {
-      const sterilizer = pickExistingOption("젖병살균세척기");
-      if (sterilizer) return sterilizer;
-    }
-
-    if ((/LED|엘이디/i.test(sourceText) || /뭉침없이조용한/.test(compact)) && /쉐이커|세이커/.test(compact)) {
-      const ledShaker = pickExistingOption("LED분유쉐이커");
-      if (ledShaker) return ledShaker;
-    }
-
-    if (/분유쉐이커|분유세이커|쉐이커|세이커/.test(compact)) {
-      const shaker = pickExistingOption("분유쉐이커");
-      if (shaker) return shaker;
-    }
-
-    if (/휴대용|분유포트|보온포트|포트/.test(compact)) {
-      const portablePot = pickExistingOption("휴대용분유포트");
-      if (portablePot && !/분리형|분리/.test(compact)) return portablePot;
-    }
-
-    if (value && options.includes(value as ProductSelectValue)) return value;
-
-    const rawProductCandidates = collectProductNameCandidates(undefined, rawText);
-    if (rawProductCandidates[0]) return cleanProductCandidateText(rawProductCandidates[0]);
-
-    const productCandidates = collectProductNameCandidates(value, rawText);
-    return productCandidates[0] ? cleanProductCandidateText(productCandidates[0]) : value || "";
   }
 
   function detectReturnType(parsed: OcrParsedResult) {
@@ -3826,54 +3513,22 @@ export default function ReturnRecordApp() {
     return candidates;
   }
 
-  function extractProductNameFromRawText(rawText?: string) {
-    const bestOption = findBestProductOption(undefined, rawText);
-    if (bestOption) return bestOption;
-
-    const compact = compactOcrText(rawText);
-
-    if (/젖병살균세척기|젖병세척기|살균세척기|스팀플러스|스팀PLUS/i.test(compact)) {
-      return "젖병살균세척기";
-    }
-
-    if (/분리형|분리|휴대용분유포트|휴대용분유|분유포트/.test(compact)) {
-      if (/분리형|분리/.test(compact)) return "(분리형) 휴대용분유포트";
-    }
-
-    if (/LED|엘이디/i.test(rawText || "")) {
-      return "LED분유쉐이커";
-    }
-
-    if (/쉐이커|세이커|분유쉐이커|분유세이커/.test(compact)) {
-      return "분유쉐이커";
-    }
-
-    if (/휴대용|분유포트|보온포트|포트/.test(compact)) {
-      return "휴대용분유포트";
-    }
-
-    return collectProductNameCandidates(undefined, rawText)[0] || "";
-  }
-
   function repairOcrParsedResult(parsed: OcrParsedResult) {
     const rawText = parsed.rawText || "";
     const extractedOrderNumber = extractOrderNumberFromRawText(rawText);
     const extractedCustomerName = extractCustomerNameFromRawText(rawText);
-    const extractedProductName = extractProductNameFromRawText(rawText);
 
     const orderNumber = extractedOrderNumber || parsed.orderNumber || "";
     const customerName = extractedCustomerName || parsed.customerName || "";
-    const productName = extractedProductName || parsed.productName || "";
 
     return {
       ...parsed,
       orderNumber,
       customerName,
-      productName,
     };
   }
 
-  function applyOcrResult(parsed: OcrParsedResult) {
+  function applyOcrResult(parsed: OcrParsedResult, options: string[]) {
     const repairedParsed = repairOcrParsedResult(parsed);
     const detectedInvoiceNumber = repairedParsed.trackingNumber || repairedParsed.invoiceNumber;
 
@@ -3886,22 +3541,18 @@ export default function ReturnRecordApp() {
       setReturnType(detectedReturnType);
     }
 
-    const normalizedProductName = normalizeProductName(
-      repairedParsed.productName,
-      repairedParsed.rawText
-    );
-
-    if (normalizedProductName) {
-      if (productOptionsForSelect.includes(normalizedProductName as ProductSelectValue)) {
-        setProductName(normalizedProductName as ProductSelectValue);
-        setCustomProductName("");
-      } else {
-        setProductName("직접입력");
-        setCustomProductName(normalizedProductName);
-      }
-    }
-
-    setOcrRawText(repairedParsed.rawText || "");
+    const rawText = repairedParsed.rawText || "";
+    const candidates = collectProductNameCandidates(undefined, rawText);
+    const parsedName = cleanProductCandidateText(repairedParsed.productName);
+    const match = matchRegisteredOcrProduct(options, candidates, rawText, parsedName);
+    const fallback = parsedName || candidates[0] || "";
+    const washerAlias = !match.ambiguous && isAllStainlessWasher(fallback)
+      && /^(?:꿈비)?올스텐(?:안심건조)?젖병(?:소독|살균)?세척기$/i.test(fallback.replace(/[^가-힣a-z0-9]/gi, ""));
+    const name = match.name || (washerAlias && options.includes(WASHER_NAME) ? WASHER_NAME : "");
+    setProductName(name || "직접입력");
+    setCustomProductName(name ? "" : match.ambiguous ? "" : fallback);
+    setOcrRawText(rawText);
+    return Boolean(name);
   }
 
   async function runInvoiceOcr(file: File) {
@@ -3909,6 +3560,7 @@ export default function ReturnRecordApp() {
       setOcrLoading(true);
       setOcrMessage("송장 자동분석 중입니다...");
       setStatusError("");
+      const pendingProductOptions = productOptionsRequest.current ?? fetchCustomProductOptions();
 
       const formData = new FormData();
       formData.append("file", file);
@@ -3925,8 +3577,10 @@ export default function ReturnRecordApp() {
       }
 
       if (data?.parsed) {
-        applyOcrResult(data.parsed as OcrParsedResult);
-        setOcrMessage("송장 자동분석이 완료되었습니다.");
+        const loadedOptions = await pendingProductOptions;
+        const options = loadedOptions ? getUniqueProductOptions([...PRODUCT_TYPES, ...loadedOptions]) : productOptionsForSelect;
+        const matched = applyOcrResult(data.parsed as OcrParsedResult, options.filter(option => option !== "직접입력"));
+        setOcrMessage(matched ? "송장 자동분석이 완료되었습니다." : "송장 자동분석이 완료되었습니다. 제품명을 확인해 주세요.");
       } else {
         setOcrMessage("글자는 읽었지만 자동분석 결과가 없습니다.");
       }

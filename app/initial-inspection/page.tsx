@@ -315,6 +315,7 @@ export default function InitialInspectionPage() {
                           <option value={draft.outcome} disabled>{draft.outcome} (기존 결과)</option>}
                         {inspectionOutcomes.map((outcome) => <option key={outcome} value={outcome}>{outcome}</option>)}
                       </select>
+                      {draft.outcome === "기타" && <span className="block text-xs font-normal text-slate-600">기록보기의 검사결과와 이동/처리는 그대로 유지됩니다.</span>}
                     </label>
                   </div>
                   <div className="space-y-2">

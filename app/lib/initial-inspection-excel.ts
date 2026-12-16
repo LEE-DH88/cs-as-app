@@ -11,6 +11,7 @@ const groupColors = {
   "리퍼(AS)": "FF255E91",
   "리퍼(기부)": "FF755598",
   "재생불가": "FF9E4141",
+  "기타": "FF526477",
 };
 
 function setLink(cell: Cell, label: string, url: string) {
@@ -109,11 +110,12 @@ export function buildInitialInspectionWorkbook(records: InspectionRecord[], orig
     summary.getCell(row, 1).font = { name: "맑은 고딕", size: 11, bold: true, color: { argb: group.color } };
     setLink(summary.getCell(row, 3), "열기", `#'${group.name === "전체" ? "초기 검수" : group.name}'!A1`);
   });
-  for (const row of [3, 9]) {
+  const totalRow = groups.length + 4;
+  for (const row of [3, totalRow]) {
     colorRow(summary, row, 3, "FFDDE8F3");
     summary.getCell(row, 2).font = { name: "맑은 고딕", size: 11, bold: true };
   }
-  for (let row = 3; row <= 9; row++) {
+  for (let row = 3; row <= totalRow; row++) {
     summary.getRow(row).height = 25;
     summary.getRow(row).alignment = { vertical: "middle" };
   }

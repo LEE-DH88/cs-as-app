@@ -3,14 +3,15 @@ import type { AppPhoto } from "./google-storage";
 export const WASHER_NAME = "꿈비 올스텐 안심건조 젖병소독세척기";
 export const inspectionStatuses = ["미검수", "검수 중", "검수 완료"] as const;
 export const initialInspectionReturnTypes = ["일반반품", "변심반품", "불량교환", "불량반품"];
-export const inspectionOutcomes = ["리턴", "리퍼(AS)", "리퍼(기부)", "재생불가"] as const;
+export const inspectionOutcomes = ["리턴", "리퍼(AS)", "리퍼(기부)", "재생불가", "기타"] as const;
 export const legacyInspectionOutcomes = ["리퍼", "불량"] as const;
 const returnUpdatesByOutcome = {
   "리턴": ["안성물류이동", "정상확인"],
   "리퍼(AS)": ["안성물류이동", "리퍼"],
   "리퍼(기부)": ["안성물류이동", "리퍼"],
   "재생불가": ["안성물류폐기이동", "불량판정"],
-} satisfies Record<(typeof inspectionOutcomes)[number], [string, string]>;
+  "기타": undefined,
+} satisfies Record<(typeof inspectionOutcomes)[number], [string, string] | undefined>;
 export const attachmentTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "video/mp4", "video/quicktime", "video/webm"];
 export const videoMaxBytes = 200 * 1024 * 1024;
 export const chunkBytes = 3 * 1024 * 1024;

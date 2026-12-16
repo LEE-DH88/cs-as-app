@@ -1,6 +1,6 @@
 import { listInitialInspections, saveInitialInspection, uploadDriveFile } from "@/app/lib/google-storage";
 import {
-  attachmentMaxBytes,
+  attachmentMaxBytes, videoMaxBytes,
   attachmentTypes,
   defectCauseLimit,
   driveAttachmentUrl,
@@ -51,7 +51,7 @@ export async function PATCH(request: Request) {
     }
     const file = item.url.match(/^\/api\/photos\/([\w-]{10,120})$/);
     if (!file || !("contentType" in item) || !attachmentTypes.includes(item.contentType || "") ||
-      typeof item.size !== "number" || !Number.isInteger(item.size) || item.size < 1 || item.size > attachmentMaxBytes) {
+      typeof item.size !== "number" || !Number.isInteger(item.size) || item.size < 1 || item.size > (item.contentType?.startsWith("video/") ? videoMaxBytes : attachmentMaxBytes)) {
       return Response.json({ error: "첨부 정보를 확인해 주세요." }, { status: 400 });
     }
     attachments.push({ url: file[0], driveFileId: file[1], filename: item.filename, size: item.size, contentType: item.contentType });

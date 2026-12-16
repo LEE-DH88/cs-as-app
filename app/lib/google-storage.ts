@@ -65,6 +65,7 @@ function getGoogleClients() {
   });
 
   return {
+    auth,
     sheets: google.sheets({ version: "v4", auth }),
     drive: google.drive({ version: "v3", auth }),
   };
@@ -559,23 +560,23 @@ export async function uploadDriveFile(file: File) {
   } satisfies AppPhoto;
 }
 
-export async function getDrivePhoto(fileId: string) {
-  const { drive } = getGoogleClients();
-  const metadata = await drive.files.get({
-    fileId,
-    supportsAllDrives: true,
-    fields: "name,mimeType",
-  });
-  const content = await drive.files.get(
-    { fileId, alt: "media", supportsAllDrives: true },
-    { responseType: "arraybuffer" }
-  );
+export async function driveRequest(url: string, init: RequestInit) {
+  const { auth } = getGoogleClients();
+  const { token } = await auth.getAccessToken();
+  const headers = new Headers(init.headers);
+  headers.set("Authorization", "Bearer " + token);
+  return fetch(url, { ...init, headers, cache: "no-store", redirect: "manual" });
+}
 
-  return {
-    filename: normalized(metadata.data.name) || "return-photo.jpg",
-    contentType: normalized(metadata.data.mimeType) || "image/jpeg",
-    body: Buffer.from(content.data as ArrayBuffer),
-  };
+export async function startVideoUpload(name: string, mimeType: string, size: number) {
+  const result = await driveRequest("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=id,size", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Upload-Content-Type": mimeType, "X-Upload-Content-Length": String(size) },
+    body: JSON.stringify({ name, mimeType, parents: [driveFolderId()] }),
+  });
+  const url = result.headers.get("location");
+  if (!result.ok || !url || new URL(url).origin !== "https://www.googleapis.com") throw new Error("Drive session failed");
+  return url;
 }
 
 async function settingsWithRowNumbers() {

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  attachmentMaxBytes,
+  attachmentMaxBytes, chunkBytes, videoMaxBytes,
   attachmentTypes,
   defaultInspectionItems,
   defectCauseLimit,
@@ -24,8 +24,8 @@ import type { AppPhoto } from "@/app/lib/google-storage";
 
 const endpoint = "/api/initial-inspection";
 
-async function request<T>(options?: RequestInit): Promise<T> {
-  const response = await fetch(endpoint, { cache: "no-store", ...options });
+async function request<T>(options?: RequestInit, path = endpoint): Promise<T> {
+  const response = await fetch(path, { cache: "no-store", ...options });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) throw new Error(result?.error || "요청에 실패했습니다. 다시 시도해 주세요.");
   return result;
@@ -73,6 +73,7 @@ export default function InitialInspectionPage() {
       setError("");
       setNotice("");
     }
+    if (detailHeading.current?.parentElement?.parentElement) detailHeading.current.parentElement.parentElement.scrollTop = 0;
     if (window.matchMedia("(min-width: 64rem)").matches) return;
 
     window.requestAnimationFrame(() => {
@@ -140,6 +141,34 @@ export default function InitialInspectionPage() {
   }
 
   function upload(file: File, inspection: InitialInspection) {
+    if (file.type.startsWith("video/")) {
+      if (!file.size || file.size > videoMaxBytes) {
+        setError("영상은 파일당 200MB까지 첨부할 수 있습니다.");
+        return;
+      }
+      void run("영상 업로드 0%", async () => {
+        const path = endpoint + "/video";
+        const { session } = await request<{ session: string }>({
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: file.name, type: file.type, size: file.size }),
+        }, path);
+        for (let start = 0; start < file.size; start += chunkBytes) {
+          const result = await request<AppPhoto | { next: number }>({
+            method: "PUT", headers: { "X-Session": session, "X-Offset": String(start) },
+            body: file.slice(start, start + chunkBytes),
+          }, path);
+          if ("next" in result) {
+            setBusy("영상 업로드 " + Math.floor(result.next / file.size * 100) + "%");
+          } else {
+            setDraft({ ...inspection, attachments: [...inspection.attachments, result] });
+            setNotice("영상 업로드 완료. ‘검수 저장’을 누르면 팀원이 볼 수 있습니다.");
+            return;
+          }
+        }
+        throw new Error("영상 저장을 확인하지 못했습니다.");
+      });
+      return;
+    }
     if (file.size > attachmentMaxBytes) {
       setError("4MB를 넘는 파일은 팀에 공유된 Google Drive의 파일 링크로 추가해 주세요.");
       return;
@@ -242,6 +271,32 @@ export default function InitialInspectionPage() {
               <form className="mt-3" onSubmit={(event) => { event.preventDefault(); save(draft); }}>
                 <p className="mb-4 text-sm text-slate-600">{selected.productName} · {selected.returnType}{selected.orderNumber && ` · ${selected.orderNumber}`}</p>
                 <fieldset disabled={Boolean(busy)} className="min-w-0 space-y-5">
+                  {draft.attachments.length > 0 && (
+                    <ul aria-label="사진·영상 미리보기" className="flex snap-x gap-3 overflow-x-auto pb-2">
+                      {draft.attachments.map((item, index) => {
+                        const drive = driveAttachmentUrl(item.url);
+                        const video = ("contentType" in item && item.contentType?.startsWith("video/")) || /\.(mov|mp4|webm)$/i.test(item.filename);
+                        return (
+                          <li key={item.url + index} className="w-64 max-w-full shrink-0 snap-start rounded-xl border p-2 text-sm">
+                            {drive ? (
+                              <iframe title={item.filename} src={drive.replace("/view", "/preview")} className="h-40 w-full rounded-lg" allowFullScreen />
+                            ) : video ? (
+                              <video className="h-40 w-full rounded-lg bg-black" controls playsInline preload="metadata" src={item.url} />
+                            ) : (
+                              <a href={item.url} target="_blank" rel="noreferrer">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={item.url} alt={item.filename} className="h-40 w-full rounded-lg bg-slate-50 object-contain" loading="lazy" />
+                              </a>
+                            )}
+                            <div className="mt-2 flex items-center gap-2">
+                              <a className="min-w-0 flex-1 truncate text-cyan-800 underline" href={item.url} target="_blank" rel="noreferrer">{item.filename}</a>
+                              <Button type="button" variant="outline" onClick={() => setDraft({ ...draft, attachments: draft.attachments.filter((_, i) => i !== index) })}>제거</Button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                   <div className="grid gap-3 sm:grid-cols-2">
                     <label className="block space-y-2 text-sm font-semibold">
                       <span>검수 상태</span>
@@ -296,21 +351,15 @@ export default function InitialInspectionPage() {
                   </label>
                   <div className="space-y-2">
                     <h3 className="text-sm font-semibold">사진·영상</h3>
-                    <ul className="space-y-2">
-                      {draft.attachments.map((item, index) => (
-                        <li key={`${item.url}-${index}`} className="flex items-center justify-between gap-3 text-sm">
-                          <a className="break-all text-cyan-800 underline" href={item.url} target="_blank" rel="noreferrer">{item.filename}</a>
-                          <Button type="button" variant="outline" onClick={() => setDraft({ ...draft, attachments: draft.attachments.filter((_, i) => i !== index) })}>제거</Button>
-                        </li>
-                      ))}
-                    </ul>
+                    {busy && <p role="status">{busy}</p>}
+                    {error && <p className="text-sm text-red-700">{error}</p>}
                     <Input type="file" aria-label="사진·영상 파일 선택" accept={attachmentTypes.join(",")} disabled={draft.attachments.length >= 20}
                       onChange={(event) => {
                         const file = event.target.files?.[0];
                         event.target.value = "";
                         if (file) upload(file, draft);
                       }} />
-                    <p className="text-xs text-slate-600">파일당 최대 4MB. 큰 파일은 팀에 공유된 Drive 링크로 추가하세요.</p>
+                    <p className="text-xs text-slate-600">사진 4MB · 영상 200MB까지 (MP4, MOV, WebM). 업로드 후 검수 저장을 눌러 주세요.</p>
                     <div className="flex gap-2">
                       <Input aria-label="Google Drive 파일 공유 링크" placeholder="Google Drive 파일 공유 링크" value={driveLink}
                         onChange={(event) => setDriveLink(event.target.value)} />

@@ -12,6 +12,8 @@ const returnUpdatesByOutcome = {
   "재생불가": ["안성물류폐기이동", "불량판정"],
 } satisfies Record<(typeof inspectionOutcomes)[number], [string, string]>;
 export const attachmentTypes = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "video/mp4", "video/quicktime", "video/webm"];
+export const videoMaxBytes = 200 * 1024 * 1024;
+export const chunkBytes = 3 * 1024 * 1024;
 export const attachmentMaxBytes = 4 * 1024 * 1024;
 export const defaultInspectionItems = [
   "오염", "사용감", "소음", "외관 손상", "구성품 누락", "누수", "전원·버튼 이상", "작동 중 멈춤·오류 표시",

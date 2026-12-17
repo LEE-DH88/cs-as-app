@@ -238,6 +238,13 @@ export default function InitialInspectionPage() {
                         aria-label={record.orderNumber ? `주문번호 ${record.orderNumber} 검수 상세` : "주문번호 없는 기록의 검수 상세"}
                         onClick={() => openDetail(record)}
                       >{record.orderNumber || "—"}</button>
+                      {record.orderNumber.trim() && (
+                        <a className="ml-2 inline-block whitespace-nowrap rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                          href={"/initial-inspection/notion?id=" + encodeURIComponent(record.id)}
+                          target="_blank" rel="noreferrer" aria-label={record.orderNumber + " 노션 새 창에서 열기"}>
+                          노션 ↗
+                        </a>
+                      )}
                       <p className="mt-1 text-xs text-slate-600">{record.invoiceNumber || "—"}</p>
                       <p className="mt-1 text-xs text-slate-600">{record.customerName || "—"}</p>
                     </td>
